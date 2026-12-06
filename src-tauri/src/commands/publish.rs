@@ -130,14 +130,17 @@ pub async fn publish_build(
             Some(key) => {
                 signing_used = true;
                 envs.push(("TAURI_SIGNING_PRIVATE_KEY".to_string(), key));
-                if let Some(password) = state.secrets.get(&signing_password(&project_id))? {
-                    if !password.is_empty() {
-                        envs.push((
-                            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD".to_string(),
-                            password,
-                        ));
-                    }
-                }
+                let password = match state.secrets.get(&signing_password(&project_id))? {
+                    Some(password) => password,
+                    None => std::env::var("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+                        .unwrap_or_default(),
+                };
+                // Always set it, even when empty: without the variable the
+                // Tauri CLI prompts for a password and the build hangs.
+                envs.push((
+                    "TAURI_SIGNING_PRIVATE_KEY_PASSWORD".to_string(),
+                    password,
+                ));
             }
             None => {
                 // No key: build installers without updater signing instead of
@@ -304,21 +307,22 @@ pub async fn publish_generate_signing(
         ));
     }
 
-    let key_path = crate::publish::new_signing_key_path(Path::new(&path))?;
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let relative = format!("src-tauri/target/mlagit-signing-{stamp}.key");
     let command = format!(
-        "npx --no-install tauri signer generate -w \"{}\" --force --ci",
-        key_path.display()
+        "npx --no-install tauri signer generate -w {relative} --force --ci"
     );
     let project_path = std::path::PathBuf::from(&path);
-    let key_for_build = key_path.clone();
+    let temp_key = project_path.join(&relative);
+    let temp_public = temp_key.with_extension("key.pub");
     let result = blocking(move || {
         crate::publish::run(&project_path, &command, &[])
     })
     .await?;
 
     if !result.success {
-        let _ = std::fs::remove_file(&key_path);
-        let _ = std::fs::remove_file(key_path.with_extension("key.pub"));
+        let _ = std::fs::remove_file(&temp_key);
+        let _ = std::fs::remove_file(&temp_public);
         return Err(AppError::new(
             ErrorCode::Config,
             "no se pudo generar la clave de firma",
@@ -326,19 +330,28 @@ pub async fn publish_generate_signing(
         .with_details(result.output));
     }
 
-    let private = std::fs::read_to_string(&key_for_build)?;
+    let key_path = crate::publish::new_signing_key_path(Path::new(&path))?;
+    if let Some(parent) = key_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(&temp_key, &key_path)?;
+    std::fs::copy(&temp_public, key_path.with_extension("key.pub"))?;
+    let _ = std::fs::remove_file(&temp_key);
+    let _ = std::fs::remove_file(&temp_public);
+
+    let private = std::fs::read_to_string(&key_path)?;
     crate::publish::validate_signing_key(&private)?;
     state
         .secrets
         .set(&signing_key(&project_id), private.trim())?;
     state.secrets.delete(&signing_password(&project_id))?;
 
-    let public_path = key_for_build.with_extension("key.pub");
+    let public_path = key_path.with_extension("key.pub");
     let public_key = std::fs::read_to_string(&public_path)?.trim().to_string();
     let config_path = crate::publish::write_public_key(Path::new(&path), &public_key)?;
 
     Ok(GeneratedSigning {
-        path: key_for_build.to_string_lossy().into_owned(),
+        path: key_path.to_string_lossy().into_owned(),
         public_key,
         config_path: config_path.to_string_lossy().into_owned(),
     })

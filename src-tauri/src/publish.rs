@@ -11,7 +11,7 @@ use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{BuildInfo, BuildResult, ReleaseAsset, SigningCandidate};
 
-const BUILD_TIMEOUT: Duration = Duration::from_secs(600);
+const BUILD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_OUTPUT_BYTES: usize = 16_000;
 const MAX_ARTIFACTS: usize = 10;
 const WEB_PROVIDERS: [ProviderId; 3] = [
@@ -679,17 +679,16 @@ pub fn run(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() > BUILD_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_process_tree(&mut child);
                 let _ = std::fs::remove_file(&log_path);
                 return Err(AppError::new(
                     ErrorCode::Config,
-                    "la compilación superó los 10 minutos",
+                    "la compilación superó los 30 minutos",
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
             Err(err) => {
-                let _ = child.kill();
+                kill_process_tree(&mut child);
                 let _ = std::fs::remove_file(&log_path);
                 return Err(AppError::new(
                     ErrorCode::Config,
@@ -712,6 +711,22 @@ pub fn run(
         artifacts: Vec::new(),
         artifacts_dir: None,
     })
+}
+
+/// `child.kill()` on Windows only kills `cmd.exe`; the build keeps running in
+/// the background and can lock the next build. Kill the whole tree instead.
+fn kill_process_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .output();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 /// Installers produced for `version` (newest first). Signatures are included
