@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -16,12 +16,15 @@ import type {
 } from "@/lib/bindings";
 import { providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
+import { bumpVersion } from "@/lib/version";
 
-import { usePublishInfo } from "./hooks";
+import { useLastVersion, usePublishInfo } from "./hooks";
 
 export function PublishPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const info = usePublishInfo(project.id);
+  const last = useLastVersion(project.id);
+  const initialized = useRef(false);
 
   const [version, setVersion] = useState("");
   const [buildResult, setBuildResult] = useState<BuildResult | null>(null);
@@ -30,10 +33,16 @@ export function PublishPanel({ project }: { project: Project }) {
     useState<ProviderDeployResult | null>(null);
 
   useEffect(() => {
-    if (info.data?.version) {
-      setVersion((current) => current || (info.data?.version as string));
-    }
-  }, [info.data]);
+    if (initialized.current || !info.isFetched || !last.isFetched) return;
+    const suggested =
+      (last.data?.version
+        ? bumpVersion(last.data.version, "patch")
+        : null) ??
+      info.data?.version ??
+      "";
+    if (suggested) setVersion(suggested);
+    initialized.current = true;
+  }, [info.isFetched, info.data, last.isFetched, last.data]);
 
   const build = useMutation({
     mutationFn: () => api.publishBuild(project.id),
@@ -46,10 +55,13 @@ export function PublishPanel({ project }: { project: Project }) {
   });
 
   const publishRelease = useMutation({
-    mutationFn: () => api.publishRelease(project.id, version),
+    mutationFn: () => api.publishRelease(project.id, releaseTag),
     onSuccess: (created) => {
       setRelease(created);
       toast.success(strings.publish.released);
+      void queryClient.invalidateQueries({
+        queryKey: ["publish", project.id],
+      });
       void queryClient.invalidateQueries({ queryKey: ["github"] });
     },
     onError: (error) => toast.error(toAppError(error).message),
@@ -75,6 +87,8 @@ export function PublishPanel({ project }: { project: Project }) {
 
   const isWeb = info.data?.isWeb ?? false;
   const versionLabel = version.trim() ? ` v${version.trim()}` : "";
+  const tagPrefix = last.data?.version?.startsWith("v") ? "v" : "";
+  const releaseTag = `${tagPrefix}${version.trim()}`;
   const canBuild = Boolean(info.data?.buildCommand);
 
   return (
@@ -84,6 +98,25 @@ export function PublishPanel({ project }: { project: Project }) {
           {isWeb ? strings.publish.deployTitle : strings.publish.title}
         </h3>
       </div>
+
+      {last.data?.version ? (
+        <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span>{strings.publish.lastPublished}:</span>
+          <span className="font-mono text-foreground">
+            {last.data.version}
+          </span>
+          {last.data.source ? <span>· {last.data.source}</span> : null}
+          {last.data.url ? (
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() => void openUrl(last.data?.url as string)}
+            >
+              {strings.publish.view}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
       {isWeb ? (
         <>
@@ -129,6 +162,34 @@ export function PublishPanel({ project }: { project: Project }) {
         </>
       ) : (
         <>
+          {last.data?.version ? (
+            <div className="flex flex-wrap items-center gap-1 text-xs">
+              <span className="text-muted-foreground">
+                {strings.publish.suggest}
+              </span>
+              {(["patch", "minor", "major"] as const).map((kind) => {
+                const suggested = bumpVersion(last.data?.version, kind);
+                if (!suggested) return null;
+                const label =
+                  kind === "patch"
+                    ? strings.publish.patch
+                    : kind === "minor"
+                      ? strings.publish.minor
+                      : strings.publish.major;
+                return (
+                  <Button
+                    key={kind}
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setVersion(suggested)}
+                  >
+                    {label} {suggested}
+                  </Button>
+                );
+              })}
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="publish-version">
@@ -157,7 +218,7 @@ export function PublishPanel({ project }: { project: Project }) {
             >
               {publishRelease.isPending
                 ? strings.publish.releasing
-                : `${strings.publish.release}${versionLabel}`}
+                : `${strings.publish.release} ${releaseTag}`}
             </Button>
           </div>
 

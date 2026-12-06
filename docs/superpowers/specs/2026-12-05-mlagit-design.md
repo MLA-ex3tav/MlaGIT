@@ -590,5 +590,7 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   solo muestran despliegue (sin compilar); las apps de escritorio compilan con la
   versión y publican un release en GitHub. Detección de frameworks: Tauri,
   Electron, Capacitor, Expo, React Native, Flutter y los principales frameworks
-  web; navegación en cuatro secciones (Resumen, Código, GitHub, Deploys).
+  web; navegación en cuatro secciones (Resumen, Código, GitHub, Deploys). La
+  publicación muestra la última versión subida y sugiere parche/menor/mayor
+  respetando el prefijo del tag.
 - Sin backend, sin telemetría, sin cuentas propias.

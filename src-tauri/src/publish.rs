@@ -317,8 +317,7 @@ fn pubspec_version(project_path: &Path) -> Option<String> {
     })
 }
 
-pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {
-    let log_path = std::env::temp_dir().join(format!(
+pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {    let log_path = std::env::temp_dir().join(format!(
         "mlagit-build-{}.log",
         uuid::Uuid::new_v4()
     ));
@@ -383,8 +382,45 @@ pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {
     })
 }
 
-fn read_tail(path: &Path) -> String {
-    let Ok(bytes) = std::fs::read(path) else {
+pub fn latest_local_version(project_path: &Path) -> Option<String> {
+    let repo = git2::Repository::open(project_path).ok()?;
+    let tags = repo.tag_names(None).ok()?;
+    let mut best: Option<(Vec<u32>, String)> = None;
+
+    for raw_name in tags.iter() {
+        let Some(name) = raw_name.ok().flatten() else {
+            continue;
+        };
+        let Some(parts) = parse_version(name) else {
+            continue;
+        };
+        let better = best
+            .as_ref()
+            .map(|(current, _)| parts > *current)
+            .unwrap_or(true);
+        if better {
+            best = Some((parts, name.to_string()));
+        }
+    }
+
+    best.map(|(_, name)| name)
+}
+
+fn parse_version(tag: &str) -> Option<Vec<u32>> {
+    let trimmed = tag.trim().trim_start_matches('v');
+    let core = trimmed.split(['-', '+']).next()?;
+    let parts: Vec<u32> = core
+        .split('.')
+        .map(|part| part.parse::<u32>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    if parts.len() >= 2 {
+        Some(parts)
+    } else {
+        None
+    }
+}
+
+fn read_tail(path: &Path) -> String {    let Ok(bytes) = std::fs::read(path) else {
         return String::new();
     };
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -580,5 +616,39 @@ mod tests {
         assert!(result.success);
         assert!(result.output.contains("hola-mlagit"));
         assert_eq!(result.exit_code, Some(0));
+    }
+
+    #[test]
+    fn parses_versions_and_ignores_invalid_tags() {
+        assert_eq!(parse_version("v1.0.3"), Some(vec![1, 0, 3]));
+        assert_eq!(parse_version("1.2"), Some(vec![1, 2]));
+        assert_eq!(parse_version("v2.0.0-beta.1"), Some(vec![2, 0, 0]));
+        assert_eq!(parse_version("nightly"), None);
+        assert_eq!(parse_version("v1"), None);
+    }
+
+    #[test]
+    fn finds_the_highest_local_version_tag() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+        let tree_id = {
+            let mut index = repo.index().unwrap();
+            let tree_id = index.write_tree().unwrap();
+            tree_id
+        };
+        let tree = repo.find_tree(tree_id).unwrap();
+        let oid = repo
+            .commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
+            .unwrap();
+        let object = repo.find_object(oid, None).unwrap();
+        for tag in ["v1.0.3", "v1.1.0", "v2.0.0", "nightly"] {
+            repo.tag_lightweight(tag, &object, false).unwrap();
+        }
+
+        assert_eq!(
+            latest_local_version(dir.path()).as_deref(),
+            Some("v2.0.0")
+        );
     }
 }

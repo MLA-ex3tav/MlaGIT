@@ -87,6 +87,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_info,
             commands::publish::publish_build,
             commands::publish::publish_release,
+            commands::publish::publish_last_version,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -121,6 +122,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::github_api::DetectedGithubToken>()
         .typ::<domain::publish::BuildInfo>()
         .typ::<domain::publish::BuildResult>()
+        .typ::<domain::publish::LastVersion>()
         .typ::<domain::publish::ProviderDeployResult>()
         .typ::<domain::error::AppError>()
 }

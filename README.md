@@ -59,9 +59,12 @@ En la página principal (**Resumen**) de cada proyecto:
   branch actual.
 
 La cabecera muestra el framework detectado y accesos directos para abrir la
-carpeta y el repositorio. La navegación queda en cuatro secciones: **Resumen**,
-**Código** (Cambios, Historial y Branches), **GitHub** y **Deploys**. Cada
-proyecto abre siempre en Resumen.
+carpeta y el repositorio. Debajo, **Última publicada** indica la release más
+reciente (GitHub o tag local) y ofrece **Parche / Menor / Mayor** con la
+siguiente versión calculada (1.0.3 → 1.0.4 · 1.1.0 · 2.0.0), respetando el
+prefijo `v` de las releases existentes. La navegación queda en cuatro
+secciones: **Resumen**, **Código** (Cambios, Historial y Branches), **GitHub**
+y **Deploys**. Cada proyecto abre siempre en Resumen.
 
 ## Scripts
 

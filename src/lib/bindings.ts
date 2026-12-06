@@ -57,6 +57,7 @@ export const commands = {
 	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
 	publishBuild: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize>("publish_release", { projectId, version }, options),
+	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
 };
 
 /* Types */
@@ -355,6 +356,20 @@ export type GithubAccount_Serialize = {
 export type GithubConnection = {
 	login: string,
 	owners: string[],
+};
+
+export type LastVersion = LastVersion_Serialize | LastVersion_Deserialize;
+
+export type LastVersion_Deserialize = {
+	version?: string | null,
+	source?: string | null,
+	url?: string | null,
+};
+
+export type LastVersion_Serialize = {
+	version: string | null,
+	source: string | null,
+	url: string | null,
 };
 
 export type MergeResult = {

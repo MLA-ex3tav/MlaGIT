@@ -9,3 +9,11 @@ export function usePublishInfo(projectId: string) {
     staleTime: 30_000,
   });
 }
+
+export function useLastVersion(projectId: string) {
+  return useQuery({
+    queryKey: ["publish", projectId, "last-version"],
+    queryFn: () => api.publishLastVersion(projectId),
+    staleTime: 60_000,
+  });
+}

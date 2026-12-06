@@ -19,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       publishInfo: vi.fn(),
       publishBuild: vi.fn(),
       publishRelease: vi.fn(),
+      publishLastVersion: vi.fn(),
       providersDeploy: vi.fn(),
     },
   };
@@ -48,6 +49,11 @@ function renderPanel() {
 
 describe("PublishPanel", () => {
   beforeEach(() => {
+    vi.mocked(api.publishLastVersion).mockResolvedValue({
+      version: null,
+      source: null,
+      url: null,
+    });
     vi.mocked(api.providersDeploy).mockResolvedValue({
       provider: "vercel",
       triggered: true,
@@ -113,8 +119,35 @@ describe("PublishPanel", () => {
     expect(api.publishBuild).toHaveBeenCalledWith("p1");
 
     await user.click(
-      screen.getByRole("button", { name: /publicar en github v0\.2\.0/i }),
+      screen.getByRole("button", {
+        name: /publicar en github (v)?0\.2\.0/i,
+      }),
     );
     expect(api.publishRelease).toHaveBeenCalledWith("p1", "0.2.0");
+  });
+
+  it("muestra la última versión y sugiere el siguiente parche/menor/mayor", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishLastVersion).mockResolvedValue({
+      version: "v1.0.3",
+      source: "GitHub",
+      url: "https://github.com/mla/demo/releases/tag/v1.0.3",
+    });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "0.1.0",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    expect(await screen.findByDisplayValue("1.0.4")).toBeInTheDocument();
+    expect(screen.getByText(/última publicada/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /menor 1\.1\.0/i }));
+    expect(screen.getByDisplayValue("1.1.0")).toBeInTheDocument();
   });
 });

@@ -8,6 +8,11 @@
 - [ ] Navegación en 4 secciones; Código agrupa Cambios, Historial y Branches.
 - [ ] Un proyecto Capacitor/Electron se detecta como app (no web) y ofrece
       compilar + release.
+- [ ] La tarjeta muestra **Última publicada** con la release más reciente y
+      enlaces para verla.
+- [ ] Los botones **Parche / Menor / Mayor** rellenan 1.0.4 / 1.1.0 / 2.0.0
+      (o el salto correcto desde la última) y respetan el prefijo `v`.
+- [ ] Publicar crea el tag con el estilo de las releases existentes.
 - [ ] En **Resumen** aparece la tarjeta de publicación; en un proyecto web solo
       salen los botones de despliegue y **no** aparece "Compilar".
 - [ ] "Compilar vX" (solo escritorio) ejecuta el build y muestra salida,

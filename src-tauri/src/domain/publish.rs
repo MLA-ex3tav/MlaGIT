@@ -31,3 +31,11 @@ pub struct ProviderDeployResult {
     pub message: String,
     pub url: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LastVersion {
+    pub version: Option<String>,
+    pub source: Option<String>,
+    pub url: Option<String>,
+}

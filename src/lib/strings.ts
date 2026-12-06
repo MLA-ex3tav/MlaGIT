@@ -237,5 +237,11 @@ export const strings = {
     releasing: "Publicando…",
     released: "Release creada",
     manual: "Despliegue manual",
+    lastPublished: "Última publicada",
+    view: "Ver",
+    suggest: "Siguiente:",
+    patch: "Parche",
+    minor: "Menor",
+    major: "Mayor",
   },
 } as const;

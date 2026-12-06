@@ -14,6 +14,7 @@ import type {
   Detection,
   FileDiff,
   GithubConnection,
+  LastVersion,
   MergeResult,
   Project,
   ProjectAdded,
@@ -195,6 +196,8 @@ export const api = {
     commands.publishBuild(projectId),
   publishRelease: (projectId: string, version: string): Promise<ReleaseInfo> =>
     commands.publishRelease(projectId, version),
+  publishLastVersion: (projectId: string): Promise<LastVersion> =>
+    commands.publishLastVersion(projectId),
 
   githubDetectCli: (): Promise<DetectedGithubToken | null> =>
     commands.githubDetectCli(),

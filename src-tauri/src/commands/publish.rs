@@ -7,7 +7,7 @@ use crate::db::queries::list_provider_links;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::ReleaseInfo;
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult};
+use crate::domain::publish::{BuildInfo, BuildResult, LastVersion};
 use crate::publish;
 
 fn build_info(state: &AppState, project_id: &str) -> AppResult<(String, BuildInfo)> {
@@ -33,8 +33,33 @@ pub async fn publish_info(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn publish_build(
+pub async fn publish_last_version(
     state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<LastVersion> {
+    let project = state.git_service().project(&project_id)?;
+
+    if let Ok(releases) = state.github_service().releases(&project_id).await {
+        if let Some(release) = releases.into_iter().next() {
+            return Ok(LastVersion {
+                version: Some(release.tag),
+                source: Some("GitHub".to_string()),
+                url: Some(release.url),
+            });
+        }
+    }
+
+    let version = publish::latest_local_version(Path::new(&project.path));
+    Ok(LastVersion {
+        source: version.as_ref().map(|_| "tag local".to_string()),
+        version,
+        url: None,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn publish_build(    state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<BuildResult> {
     let (path, info) = build_info(&state, &project_id)?;
@@ -55,9 +80,9 @@ pub async fn publish_release(
     project_id: String,
     version: String,
 ) -> AppResult<ReleaseInfo> {
-    let version = version.trim().trim_start_matches('v').to_string();
-    if version.is_empty()
-        || !version
+    let tag = version.trim().to_string();
+    if tag.is_empty()
+        || !tag
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
     {
@@ -66,8 +91,6 @@ pub async fn publish_release(
             "versión inválida: usa solo letras, números, punto, guion o +",
         ));
     }
-
-    let tag = format!("v{version}");
 
     let target = state
         .git_service()
