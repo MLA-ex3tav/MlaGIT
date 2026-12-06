@@ -1,0 +1,265 @@
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+use crate::db::{now_iso, NewProject, ProjectRow};
+use crate::domain::error::{AppError, AppResult, ErrorCode};
+use crate::domain::provider::ProviderId;
+
+fn row_to_project(row: &Row<'_>) -> rusqlite::Result<ProjectRow> {
+    Ok(ProjectRow {
+        id: row.get("id")?,
+        name: row.get("name")?,
+        path: row.get("path")?,
+        remote_url: row.get("remote_url")?,
+        default_branch: row.get("default_branch")?,
+        github_owner: row.get("github_owner")?,
+        github_repo: row.get("github_repo")?,
+        github_id: row.get("github_id")?,
+        created_at: row.get("created_at")?,
+        last_opened_at: row.get("last_opened_at")?,
+    })
+}
+
+pub fn insert_project(conn: &mut Connection, project: &NewProject) -> AppResult<ProjectRow> {
+    let created_at = now_iso();
+    conn.execute(
+        "INSERT INTO projects
+            (id, name, path, remote_url, default_branch, github_owner, github_repo, github_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            project.id,
+            project.name,
+            project.path.to_string_lossy(),
+            project.remote_url,
+            project.default_branch,
+            project.github_owner,
+            project.github_repo,
+            project.github_id,
+            created_at,
+        ],
+    )
+    .map_err(map_write_error)?;
+
+    find_project(conn, &project.id)?.ok_or_else(|| {
+        AppError::new(ErrorCode::Internal, "el proyecto no se pudo leer tras insertarlo")
+    })
+}
+
+fn map_write_error(err: rusqlite::Error) -> AppError {
+    let is_constraint = matches!(
+        &err,
+        rusqlite::Error::SqliteFailure(inner, _)
+            if inner.code == rusqlite::ErrorCode::ConstraintViolation
+    );
+    if is_constraint {
+        AppError::new(ErrorCode::Config, "el proyecto ya está registrado o el dato es inválido")
+            .with_details(err.to_string())
+    } else {
+        AppError::new(ErrorCode::Internal, "escritura en base de datos falló")
+            .with_details(err.to_string())
+    }
+}
+
+pub fn list_projects(conn: &mut Connection) -> AppResult<Vec<ProjectRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT * FROM projects
+         ORDER BY (last_opened_at IS NULL), last_opened_at DESC, name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], row_to_project)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn find_project(conn: &Connection, id: &str) -> AppResult<Option<ProjectRow>> {
+    Ok(conn
+        .query_row("SELECT * FROM projects WHERE id = ?1", [id], row_to_project)
+        .optional()?)
+}
+
+pub fn find_project_by_path(conn: &Connection, path: &str) -> AppResult<Option<ProjectRow>> {
+    Ok(conn
+        .query_row(
+            "SELECT * FROM projects WHERE path = ?1",
+            [path],
+            row_to_project,
+        )
+        .optional()?)
+}
+
+pub fn touch_project(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE projects SET last_opened_at = ?2 WHERE id = ?1",
+        params![id, now_iso()],
+    )?;
+    Ok(())
+}
+
+pub fn delete_project(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderLinkInput {
+    pub provider_id: ProviderId,
+    pub external_id: String,
+    pub external_label: Option<String>,
+    pub web_url: Option<String>,
+    pub auto_detected: bool,
+    pub config_json: Option<String>,
+}
+
+/// Inserts or refreshes a provider link and guarantees one `deploy_status` row.
+pub fn upsert_provider_link(
+    conn: &mut Connection,
+    project_id: &str,
+    link: &ProviderLinkInput,
+) -> AppResult<String> {
+    let tx = conn.transaction()?;
+    let link_id: String = tx.query_row(
+        "INSERT INTO provider_links
+            (id, project_id, provider_id, external_id, external_label, web_url, auto_detected, config_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (project_id, provider_id, external_id) DO UPDATE SET
+            external_label = excluded.external_label,
+            web_url = COALESCE(excluded.web_url, provider_links.web_url),
+            auto_detected = excluded.auto_detected,
+            config_json = COALESCE(excluded.config_json, provider_links.config_json)
+         RETURNING id",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            project_id,
+            link.provider_id.as_str(),
+            link.external_id,
+            link.external_label,
+            link.web_url,
+            i64::from(link.auto_detected),
+            link.config_json,
+        ],
+        |row| row.get(0),
+    )?;
+
+    tx.execute(
+        "INSERT OR IGNORE INTO deploy_status (provider_link_id, state, checked_at)
+         VALUES (?1, 'unknown', ?2)",
+        params![link_id, now_iso()],
+    )?;
+    tx.commit()?;
+    Ok(link_id)
+}
+
+pub fn log_activity(
+    conn: &Connection,
+    kind: &str,
+    project_id: Option<&str>,
+    summary: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO activity_log (at, kind, project_id, summary) VALUES (?1, ?2, ?3, ?4)",
+        params![now_iso(), kind, project_id, summary],
+    )?;
+    Ok(())
+}
+
+pub fn get_setting(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()?)
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+    use std::path::PathBuf;
+
+    fn new_project(path: &str) -> NewProject {
+        NewProject {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: "demo".to_string(),
+            path: PathBuf::from(path),
+            remote_url: Some("https://github.com/mla/demo.git".to_string()),
+            default_branch: Some("main".to_string()),
+            github_owner: Some("mla".to_string()),
+            github_repo: Some("demo".to_string()),
+            github_id: Some(7),
+        }
+    }
+
+    #[test]
+    fn insert_roundtrip_and_duplicate_path_fails() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|conn| {
+            let project = insert_project(conn, &new_project("C:/demo"))?;
+            assert_eq!(project.name, "demo");
+            let duplicate = insert_project(conn, &new_project("C:/demo"));
+            assert!(duplicate.is_err());
+            assert_eq!(duplicate.unwrap_err().code, ErrorCode::Config);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn list_orders_by_last_opened() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|conn| {
+            let a = insert_project(conn, &new_project("C:/a"))?;
+            let b = insert_project(conn, &new_project("C:/b"))?;
+            touch_project(conn, &b.id)?;
+            let listed = list_projects(conn)?;
+            assert_eq!(listed[0].id, b.id);
+            assert_eq!(listed[1].id, a.id);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn upsert_link_is_idempotent_and_creates_status() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|conn| {
+            let project = insert_project(conn, &new_project("C:/c"))?;
+            let input = ProviderLinkInput {
+                provider_id: ProviderId::Vercel,
+                external_id: "prj_1".to_string(),
+                external_label: Some("demo".to_string()),
+                web_url: None,
+                auto_detected: true,
+                config_json: None,
+            };
+            let first = upsert_provider_link(conn, &project.id, &input)?;
+            let second = upsert_provider_link(conn, &project.id, &input)?;
+            assert_eq!(first, second);
+            let links: i64 =
+                conn.query_row("SELECT count(*) FROM provider_links", [], |r| r.get(0))?;
+            let statuses: i64 =
+                conn.query_row("SELECT count(*) FROM deploy_status", [], |r| r.get(0))?;
+            assert_eq!((links, statuses), (1, 1));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn settings_roundtrip() {
+        let db = Db::open_in_memory().unwrap();
+        db.with(|conn| {
+            assert_eq!(get_setting(conn, "k")?, None);
+            set_setting(conn, "k", "v1")?;
+            set_setting(conn, "k", "v2")?;
+            assert_eq!(get_setting(conn, "k")?.as_deref(), Some("v2"));
+            Ok(())
+        })
+        .unwrap();
+    }
+}
