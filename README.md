@@ -32,6 +32,17 @@ Build de producción:
 npm run tauri build
 ```
 
+## Conectar tokens
+
+- **Detección automática**: Ajustes lee los tokens de las CLIs instaladas
+  (GitHub CLI con `gh auth token`, Vercel, Netlify, Wrangler, Supabase y
+  flyctl). Solo muestra `••••abcd` y un botón **Usar**; la verificación y el
+  guardado ocurren en Rust y el token va al keychain.
+- **Enlaces directos**: cada proveedor tiene **Obtener token** hacia su página
+  oficial; GitHub incluye un enlace que crea el PAT con `repo`, `workflow` y
+  `read:org`.
+- También puedes pegar un token en su campo y pulsar **Enter**.
+
 ## Scripts
 
 | Script | Qué hace |

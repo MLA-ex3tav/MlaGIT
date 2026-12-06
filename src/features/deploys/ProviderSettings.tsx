@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { ProviderId, ProviderInfo } from "@/lib/bindings";
-import { providerLabels } from "@/lib/format";
+import { providerLabels, providerTokenUrls } from "@/lib/format";
 import { strings } from "@/lib/strings";
 
 import { useProviderAction, useProviders } from "./hooks";
@@ -59,13 +61,20 @@ function ProviderRow({
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-      <div className="min-w-32">
+      <div className="min-w-40">
         <p className="text-sm font-medium">{providerLabels[id]}</p>
         <p className="text-xs text-muted-foreground">
           {info?.hasToken
             ? `${strings.providers.connectedAs} ${info.accountLabel ?? "—"}`
             : strings.providers.notConnected}
         </p>
+        <button
+          type="button"
+          onClick={() => void openUrl(providerTokenUrls[id])}
+          className="mt-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+        >
+          {strings.providers.getToken}
+        </button>
       </div>
 
       {info?.hasToken ? (
@@ -97,12 +106,14 @@ function ProviderRow({
             aria-label={`Token ${providerLabels[id]}`}
             value={token}
             onChange={(event) => setToken(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
+              }
+            }}
           />
-          <Button
-            size="xs"
-            onClick={submit}
-            disabled={connect.isPending}
-          >
+          <Button size="xs" onClick={submit} disabled={connect.isPending}>
             {connect.isPending
               ? strings.common.working
               : strings.providers.connect}
@@ -121,10 +132,54 @@ function ProviderRow({
 
 export function ProviderSettings() {
   const providers = useProviders();
+  const detected = useQuery({
+    queryKey: ["providers", "detected"],
+    queryFn: api.providersDetect,
+    staleTime: 60_000,
+  });
+  const importDetected = useProviderAction(
+    (providerId: ProviderId) => api.providersImportDetected(providerId),
+    () => toast.success(strings.providers.connectToast),
+  );
 
   return (
     <section className="space-y-3">
       <h3 className="text-sm font-medium">{strings.providers.title}</h3>
+
+      {detected.data && detected.data.length > 0 ? (
+        <div className="rounded-lg border border-dashed p-3">
+          <p className="text-xs font-medium">
+            {strings.providers.detectedTitle}
+          </p>
+          <ul className="mt-2 space-y-1">
+            {detected.data.map((item) => (
+              <li
+                key={item.provider}
+                className="flex flex-wrap items-center gap-2 text-xs"
+              >
+                <span className="font-medium">
+                  {providerLabels[item.provider]}
+                </span>
+                <span className="text-muted-foreground">
+                  {item.source} · {item.masked}
+                </span>
+                <Button
+                  size="xs"
+                  className="ml-auto"
+                  onClick={() => importDetected.mutate(item.provider)}
+                  disabled={importDetected.isPending}
+                >
+                  {strings.providers.use}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {strings.providers.detectedHint}
+          </p>
+        </div>
+      ) : null}
+
       {supported.map((id) => (
         <ProviderRow
           key={id}

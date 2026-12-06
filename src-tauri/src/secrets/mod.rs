@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use crate::domain::error::AppResult;
 
+pub mod cli_import;
 pub mod keyring_store;
 
 pub use keyring_store::KeyringStore;

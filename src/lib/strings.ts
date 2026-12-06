@@ -58,6 +58,8 @@ export const strings = {
     connectedAs: "Conectado como",
     owners: "Cuentas y organizaciones permitidas",
     noConnection: "Sin cuenta de GitHub conectada.",
+    useCliToken: "Usar token de GitHub CLI",
+    createToken: "Crear token en GitHub",
   },
   errors: {
     pathRequired: "La ruta es obligatoria.",
@@ -202,6 +204,11 @@ export const strings = {
     notConnected: "Sin conectar",
     tokenRequired: "El token es obligatorio.",
     hint: "Supabase muestra el estado del proyecto y Fly.io la última release.",
+    detectedTitle: "Credenciales detectadas en tu equipo",
+    detectedHint:
+      "Leídas de las CLIs instaladas. El token se guarda en el keychain y no sale de tu máquina.",
+    use: "Usar",
+    getToken: "Obtener token",
     connectToast: "Proveedor conectado.",
     disconnectToast: "Proveedor desconectado.",
     testOk: "Conexión correcta.",

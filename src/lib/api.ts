@@ -7,6 +7,8 @@ import type {
   CreatePullRequest_Deserialize,
   CreateRelease_Deserialize,
   DeployCard,
+  DetectedCredential,
+  DetectedGithubToken,
   Detection,
   FileDiff,
   GithubConnection,
@@ -173,4 +175,13 @@ export const api = {
     commands.providersClearToken(providerId),
   providersDeploys: (projectId: string): Promise<DeployCard[]> =>
     commands.providersDeploys(projectId),
+  providersDetect: (): Promise<DetectedCredential[]> =>
+    commands.providersDetect(),
+  providersImportDetected: (
+    providerId: ProviderId,
+  ): Promise<ProviderHealth> => commands.providersImportDetected(providerId),
+
+  githubDetectCli: (): Promise<DetectedGithubToken | null> =>
+    commands.githubDetectCli(),
+  githubImportCli: (): Promise<GithubConnection> => commands.githubImportCli(),
 };

@@ -23,6 +23,8 @@ export const commands = {
 	githubReleases: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize[]>("github_releases", { projectId }, options),
 	githubCreateRelease: (projectId: string, input: CreateRelease_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize>("github_create_release", { projectId, input }, options),
 	githubRateLimit: (options?: InvokeOptions) => __TAURI_INVOKE<RateLimit | null>("github_rate_limit", undefined, options),
+	githubDetectCli: (options?: InvokeOptions) => __TAURI_INVOKE<DetectedGithubToken | null>("github_detect_cli", undefined, options),
+	githubImportCli: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection>("github_import_cli", undefined, options),
 	gitStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorktreeStatus_Serialize>("git_status", { projectId }, options),
 	gitDiff: (projectId: string, staged: boolean, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_diff", { projectId, staged, path }, options),
 	gitCommitDiff: (projectId: string, sha: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_commit_diff", { projectId, sha, path }, options),
@@ -49,6 +51,8 @@ export const commands = {
 	providersTest: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_test", { providerId }, options),
 	providersClearToken: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("providers_clear_token", { providerId }, options),
 	providersDeploys: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeployCard_Serialize[]>("providers_deploys", { projectId }, options),
+	providersDetect: (options?: InvokeOptions) => __TAURI_INVOKE<DetectedCredential[]>("providers_detect", undefined, options),
+	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
 };
 
 /* Types */
@@ -197,6 +201,17 @@ export type DeployCard_Serialize = {
 };
 
 export type DeployState = "success" | "building" | "queued" | "failed" | "canceled" | "unknown";
+
+export type DetectedCredential = {
+	provider: ProviderId,
+	source: string,
+	masked: string,
+};
+
+export type DetectedGithubToken = {
+	source: string,
+	masked: string,
+};
 
 export type Detection = Detection_Serialize | Detection_Deserialize;
 

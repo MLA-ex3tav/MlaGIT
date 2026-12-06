@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { GitBranchIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -14,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, toAppError } from "@/lib/api";
 import type { GithubConnection } from "@/lib/bindings";
+import { GITHUB_TOKEN_URL } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { ProviderSettings } from "@/features/deploys/ProviderSettings";
 
@@ -32,7 +35,28 @@ export function SettingsPage({
 }: SettingsPageProps) {
   const [token, setToken] = useState("");
   const [pending, setPending] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const cli = useQuery({
+    queryKey: ["github", "cli"],
+    queryFn: api.githubDetectCli,
+    staleTime: 60_000,
+  });
+
+  async function importFromCli() {
+    setImporting(true);
+    setError(null);
+    try {
+      await api.githubImportCli();
+      toast.success(strings.toast.githubConnected);
+      onChanged();
+    } catch (cause) {
+      setError(toAppError(cause).message);
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function connect() {
     if (!token.trim()) {
@@ -117,6 +141,23 @@ export function SettingsPage({
             </p>
           )}
 
+          {cli.data ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-2 text-xs">
+              <span>
+                {cli.data.source} · {cli.data.masked}
+              </span>
+              <Button
+                size="xs"
+                onClick={() => void importFromCli()}
+                disabled={importing}
+              >
+                {importing
+                  ? strings.common.working
+                  : strings.settings.useCliToken}
+              </Button>
+            </div>
+          ) : null}
+
           <div className="space-y-2">
             <Label htmlFor="github-token">{strings.settings.tokenLabel}</Label>
             <Input
@@ -126,9 +167,22 @@ export function SettingsPage({
               value={token}
               placeholder={strings.settings.tokenPlaceholder}
               onChange={(event) => setToken(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void connect();
+                }
+              }}
             />
             <p className="text-xs text-muted-foreground">
-              {strings.settings.tokenHelp}
+              {strings.settings.tokenHelp}{" "}
+              <button
+                type="button"
+                onClick={() => void openUrl(GITHUB_TOKEN_URL)}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {strings.settings.createToken}
+              </button>
             </p>
           </div>
 

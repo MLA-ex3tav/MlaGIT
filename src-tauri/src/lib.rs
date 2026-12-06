@@ -52,6 +52,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::github::github_releases,
             commands::github::github_create_release,
             commands::github::github_rate_limit,
+            commands::github::github_detect_cli,
+            commands::github::github_import_cli,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_commit_diff,
@@ -78,6 +80,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::providers::providers_test,
             commands::providers::providers_clear_token,
             commands::providers::providers_deploys,
+            commands::providers::providers_detect,
+            commands::providers::providers_import_detected,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -108,6 +112,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::deploy::DeployState>()
         .typ::<domain::deploy::ProviderInfo>()
         .typ::<domain::deploy::ProviderHealth>()
+        .typ::<domain::deploy::DetectedCredential>()
+        .typ::<domain::github_api::DetectedGithubToken>()
         .typ::<domain::error::AppError>()
 }
 

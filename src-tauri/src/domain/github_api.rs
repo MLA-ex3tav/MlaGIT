@@ -91,3 +91,10 @@ pub struct RateLimit {
     pub remaining: u32,
     pub reset_at: u32,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedGithubToken {
+    pub source: String,
+    pub masked: String,
+}

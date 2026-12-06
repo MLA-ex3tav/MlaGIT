@@ -59,3 +59,11 @@ pub struct ProviderHealth {
     pub account_label: Option<String>,
     pub message: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedCredential {
+    pub provider: ProviderId,
+    pub source: String,
+    pub masked: String,
+}

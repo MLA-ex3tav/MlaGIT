@@ -110,6 +110,18 @@ impl ProviderService {
             .with(|conn| clear_provider_auth(conn, id.as_str()))
     }
 
+    /// Reads a token from the official CLI config and connects it. The token
+    /// never crosses the frontend boundary.
+    pub async fn import_detected(&self, id: ProviderId) -> AppResult<ProviderHealth> {
+        let secret = crate::secrets::cli_import::provider(id).ok_or_else(|| {
+            AppError::new(
+                ErrorCode::NotFound,
+                "no se encontró un token de ese proveedor en las CLIs instaladas",
+            )
+        })?;
+        self.set_token(id, &secret.token).await
+    }
+
     pub async fn test(&self, id: ProviderId) -> AppResult<ProviderHealth> {
         let provider = provider_for(id).ok_or_else(unsupported)?;
         let Some(token) = self.secrets.get(&token_key(id))? else {

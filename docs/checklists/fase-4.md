@@ -2,6 +2,13 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
+- [ ] Con GitHub CLI instalado, aparece "GitHub CLI · ••••xxxx" y el botón
+      "Usar token de GitHub CLI" conecta la cuenta.
+- [ ] Si hay tokens de Vercel/Netlify/Wrangler/Supabase/flyctl, aparecen en
+      "Credenciales detectadas" y "Usar" los conecta.
+- [ ] "Obtener token" abre la página correcta de cada proveedor; el enlace de
+      GitHub crea un PAT con los scopes necesarios.
+- [ ] Pegar un token y pulsar Enter lo conecta.
 - [ ] Un proyecto con `.firebaserc`/`firebase.json` ya no muestra badge Firebase.
 - [ ] Al actualizar desde una versión anterior, los links de Firebase
       desaparecen (migración 0003).

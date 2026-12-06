@@ -1,9 +1,10 @@
 use tauri::State;
 
 use crate::commands::AppState;
-use crate::domain::deploy::{DeployCard, ProviderHealth, ProviderInfo};
+use crate::domain::deploy::{DeployCard, DetectedCredential, ProviderHealth, ProviderInfo};
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
+use crate::secrets::cli_import;
 
 fn parse_provider(id: &str) -> AppResult<ProviderId> {
     id.parse::<ProviderId>()
@@ -14,6 +15,31 @@ fn parse_provider(id: &str) -> AppResult<ProviderId> {
 #[specta::specta]
 pub fn providers_list(state: State<'_, AppState>) -> AppResult<Vec<ProviderInfo>> {
     state.provider_service().list()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn providers_detect() -> Vec<DetectedCredential> {
+    ProviderId::ALL
+        .iter()
+        .filter_map(|id| {
+            cli_import::provider(*id).map(|secret| DetectedCredential {
+                provider: *id,
+                source: secret.source.to_string(),
+                masked: cli_import::mask(&secret.token),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn providers_import_detected(
+    state: State<'_, AppState>,
+    provider_id: String,
+) -> AppResult<ProviderHealth> {
+    let id = parse_provider(&provider_id)?;
+    state.provider_service().import_detected(id).await
 }
 
 #[tauri::command]

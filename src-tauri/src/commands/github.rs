@@ -2,12 +2,12 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::AppState;
-use crate::domain::error::AppResult;
+use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::{
-    CreatePullRequest, CreateRelease, PullRequestDetail, PullRequestSummary, RateLimit, ReleaseInfo,
-    WorkflowRun,
+    CreatePullRequest, CreateRelease, DetectedGithubToken, PullRequestDetail, PullRequestSummary,
+    RateLimit, ReleaseInfo, WorkflowRun,
 };
-use crate::secrets::{GITHUB_LOGIN, GITHUB_PAT};
+use crate::secrets::{cli_import, GITHUB_LOGIN, GITHUB_PAT};
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -130,4 +130,37 @@ pub async fn github_create_release(
 #[specta::specta]
 pub fn github_rate_limit(state: State<'_, AppState>) -> Option<RateLimit> {
     state.github.rate_limit()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn github_detect_cli() -> Option<DetectedGithubToken> {
+    cli_import::github().map(|secret| DetectedGithubToken {
+        source: secret.source.to_string(),
+        masked: cli_import::mask(&secret.token),
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_import_cli(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<GithubConnection> {
+    let secret = cli_import::github().ok_or_else(|| {
+        AppError::new(
+            ErrorCode::AuthMissing,
+            "no se encontró un token de GitHub CLI",
+        )
+    })?;
+
+    let (account, allowlist) =
+        crate::github::connect(state.secrets.as_ref(), &state.github, &secret.token).await?;
+    state.save_allowlist(&allowlist.owners)?;
+    let _ = app.emit("github://connected", &allowlist.owners);
+
+    Ok(GithubConnection {
+        login: account.login,
+        owners: allowlist.owners,
+    })
 }

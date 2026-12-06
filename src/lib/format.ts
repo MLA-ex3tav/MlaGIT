@@ -28,3 +28,14 @@ export function formatDateTime(value: string | number): string {
     timeStyle: "short",
   });
 }
+
+export const providerTokenUrls: Record<ProviderId, string> = {
+  vercel: "https://vercel.com/account/tokens",
+  netlify: "https://app.netlify.com/user/applications#personal-access-tokens",
+  cloudflare: "https://dash.cloudflare.com/profile/api-tokens",
+  supabase: "https://supabase.com/dashboard/account/tokens",
+  fly: "https://fly.io/user/personal_access_tokens",
+};
+
+export const GITHUB_TOKEN_URL =
+  "https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=MlaGIT";
