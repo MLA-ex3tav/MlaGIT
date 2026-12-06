@@ -1,5 +1,6 @@
 pub mod db;
 pub mod domain;
+pub mod github;
 pub mod secrets;
 
 use tauri_specta::Builder;
