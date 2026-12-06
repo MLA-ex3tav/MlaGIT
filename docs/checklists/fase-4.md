@@ -9,6 +9,12 @@
 - [ ] `MlaGIT/` aparece en `.git/info/exclude` y no ensucia `git status`.
 - [ ] Un proyecto Tauri con `createUpdaterArtifacts` compila **sin clave** y
       genera los instaladores (sin `.sig`).
+- [ ] Firmar muestra las claves `.key` de `~/.tauri` y del proyecto, marcando
+      si coinciden con la `pubkey`.
+- [ ] "Elegir archivo .key" importa la clave y "Generar clave nueva" crea una,
+      la guarda en el keychain y actualiza la `pubkey`.
+- [ ] Importar un `client_secret...json` de Google se rechaza con un mensaje
+      claro.
 - [ ] Con la clave configurada, el build genera también los `.sig` y el
       `latest.json` del actualizador, y el release los sube.
 - [ ] "Publicar en GitHub" crea el release y sube los archivos del último

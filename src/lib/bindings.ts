@@ -60,6 +60,12 @@ export const commands = {
 	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
 	publishSetSigning: (projectId: string, key: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_set_signing", { projectId, key, password }, options),
 	publishClearSigning: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_clear_signing", { projectId }, options),
+	publishImportSigning: (projectId: string, path: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_import_signing", { projectId, path, password }, options),
+	/**
+	 *  Generates a new updater key, stores it in the keychain and rewrites the
+	 *  project's `pubkey`. Existing installs must be updated manually once.
+	 */
+	publishGenerateSigning: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GeneratedSigning>("publish_generate_signing", { projectId }, options),
 };
 
 /* Types */
@@ -110,6 +116,7 @@ export type BuildInfo_Deserialize = {
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
 	signingConfigured: boolean,
+	signingCandidates: SigningCandidate_Deserialize[],
 	lastCompiledVersion?: string | null,
 	lastCompiledAt?: string | null,
 	lastCompiledDir?: string | null,
@@ -124,6 +131,7 @@ export type BuildInfo_Serialize = {
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
 	signingConfigured: boolean,
+	signingCandidates: SigningCandidate_Serialize[],
 	lastCompiledVersion: string | null,
 	lastCompiledAt: string | null,
 	lastCompiledDir: string | null,
@@ -355,6 +363,12 @@ export type FileDiff_Serialize = {
 	hunks: DiffHunk[],
 };
 
+export type GeneratedSigning = {
+	path: string,
+	publicKey: string,
+	configPath: string,
+};
+
 export type GithubAccount = GithubAccount_Serialize | GithubAccount_Deserialize;
 
 export type GithubAccount_Deserialize = {
@@ -564,6 +578,20 @@ export type ReleaseInfo_Serialize = {
 	createdAt: string,
 	url: string,
 	body: string | null,
+};
+
+export type SigningCandidate = SigningCandidate_Serialize | SigningCandidate_Deserialize;
+
+export type SigningCandidate_Deserialize = {
+	path: string,
+	publicKey?: string | null,
+	matchesProject: boolean,
+};
+
+export type SigningCandidate_Serialize = {
+	path: string,
+	publicKey: string | null,
+	matchesProject: boolean,
 };
 
 export type SyncOutcome = "up-to-date" | "fast-forward" | "merged" | "conflicted";

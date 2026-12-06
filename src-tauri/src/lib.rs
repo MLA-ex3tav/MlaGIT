@@ -90,6 +90,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_last_version,
             commands::publish::publish_set_signing,
             commands::publish::publish_clear_signing,
+            commands::publish::publish_import_signing,
+            commands::publish::publish_generate_signing,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -125,6 +127,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::github_api::DetectedGithubToken>()
         .typ::<domain::publish::BuildInfo>()
         .typ::<domain::publish::BuildResult>()
+        .typ::<domain::publish::SigningCandidate>()
+        .typ::<domain::publish::GeneratedSigning>()
         .typ::<domain::publish::LastVersion>()
         .typ::<domain::publish::ProviderDeployResult>()
         .typ::<domain::error::AppError>()

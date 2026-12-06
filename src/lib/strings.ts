@@ -14,8 +14,8 @@ export const strings = {
     empty: "Sin proyectos",
   },
   empty: {
-    title: "Todavía no hay proyectos",
-    body: "Añade una carpeta local o clona uno de tus repositorios para empezar.",
+    title: "Tu código, en un solo lugar.",
+    body: "Añade una carpeta local o clona un repositorio. MlaGIT trabaja sobre tus archivos reales: commits, branches, releases y deploys, sin salir del escritorio.",
     action: "Añadir proyecto",
   },
   add: {
@@ -257,6 +257,19 @@ export const strings = {
     saveSigning: "Guardar clave",
     removeSigning: "Quitar clave",
     signingSaved: "Clave de firma guardada.",
+    keysFound: "Claves encontradas en el equipo:",
+    keyMatches: "coincide",
+    keyMismatch: "no coincide",
+    useKey: "Usar",
+    chooseKey: "Elegir archivo .key…",
+    noMatchingKey:
+      "Ninguna clave coincide con la pubkey de este proyecto. Puedes usar una igualmente o generar una nueva.",
+    generateKey: "Generar clave nueva",
+    generateConfirm:
+      "Se creará una clave nueva, se guardará en el keychain y se cambiará la pubkey del proyecto. Las instalaciones antiguas no se actualizarán solas: tendrás que instalar esta versión manualmente una vez. ¿Continuar?",
+    generateHint:
+      "Si perdiste la clave privada, genera una nueva aquí. Después recompila y publica para incluir .sig y latest.json.",
+    generated: "Clave generada y pubkey actualizada.",
     artifacts: "Archivos",
     mobileHint:
       "App móvil: la compilación genera un APK y lo archiva para subirlo al release.",

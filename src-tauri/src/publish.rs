@@ -1,13 +1,14 @@
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde::Deserialize;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult, ReleaseAsset};
+use crate::domain::publish::{BuildInfo, BuildResult, ReleaseAsset, SigningCandidate};
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_OUTPUT_BYTES: usize = 16_000;
@@ -153,6 +154,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         web_providers,
         requires_signing: tauri_requires_signing(project_path),
         signing_configured: false,
+        signing_candidates: signing_candidates(project_path),
         last_compiled_version: compiled.as_ref().map(|build| build.version.clone()),
         last_compiled_at: compiled.as_ref().and_then(|build| build.built_at.clone()),
         last_compiled_dir: compiled
@@ -227,6 +229,177 @@ fn tauri_requires_signing(project_path: &Path) -> bool {
         Some(serde_json::Value::String(_)) => true,
         _ => false,
     }
+}
+
+/// Private keys found in `~/.tauri` and the project, flagged when their public
+/// key matches the updater `pubkey` configured by the project.
+pub fn signing_candidates(project_path: &Path) -> Vec<SigningCandidate> {
+    signing_candidates_in(project_path, home_dir().as_deref())
+}
+
+fn signing_candidates_in(project_path: &Path, home: Option<&Path>) -> Vec<SigningCandidate> {
+    let target = project_public_key(project_path);
+    let mut files = Vec::new();
+
+    if let Some(home) = home {
+        collect_key_files(&home.join(".tauri"), &mut files);
+    }
+    collect_key_files(project_path, &mut files);
+    collect_key_files(&project_path.join("src-tauri"), &mut files);
+
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    for path in files {
+        let key = path.to_string_lossy().into_owned();
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let public_key = public_key_file(&path).and_then(|raw| public_key_id(&raw));
+        let matches_project = matches!((&target, &public_key), (Some(target), Some(public)) if target == public);
+        candidates.push(SigningCandidate {
+            path: key,
+            public_key,
+            matches_project,
+        });
+    }
+
+    candidates.sort_by(|left, right| {
+        right
+            .matches_project
+            .cmp(&left.matches_project)
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    candidates
+}
+
+pub fn project_public_key(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value
+        .pointer("/plugins/updater/pubkey")
+        .or_else(|| value.pointer("/tauri/updater/pubkey"))
+        .and_then(|value| value.as_str())
+        .and_then(public_key_id)
+}
+
+fn public_key_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_else(|| trimmed.to_string());
+    let first = decoded.lines().next()?.trim();
+    let id = first.rsplit(':').next()?.trim();
+    (id.len() >= 8 && id.chars().all(|value| value.is_ascii_hexdigit()))
+        .then(|| id.to_ascii_uppercase())
+}
+
+fn public_key_file(key_path: &Path) -> Option<String> {
+    for candidate in [
+        key_path.with_extension("key.pub"),
+        PathBuf::from(format!("{}.pub", key_path.display())),
+    ] {
+        if candidate.is_file() {
+            return std::fs::read_to_string(candidate).ok();
+        }
+    }
+    None
+}
+
+fn collect_key_files(directory: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = file_name_lower(&path);
+        if name.ends_with(".key") && !name.ends_with(".key.pub") {
+            out.push(path);
+        }
+    }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+}
+
+/// Rejects files that are not a Tauri/minisign private key (for example a
+/// Google `client_secret.json`) before storing them in the keychain.
+pub fn validate_signing_key(content: &str) -> AppResult<()> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "el archivo de la clave está vacío",
+        ));
+    }
+
+    let lower = trimmed.to_lowercase();
+    if lower.starts_with('{')
+        || lower.contains("\"client_secret\"")
+        || lower.contains("apps.googleusercontent.com")
+    {
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "ese archivo es un client_secret de Google/Firebase, no la clave de firma de Tauri",
+        ));
+    }
+
+    let looks_like_key = lower.starts_with("untrusted comment")
+        || lower.starts_with("dw50cnvzdgvk")
+        || (trimmed.len() > 80
+            && trimmed.chars().all(|value| {
+                value.is_ascii_alphanumeric() || matches!(value, '+' | '/' | '=' | '\n' | '\r')
+            }));
+    if looks_like_key {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            ErrorCode::Config,
+            "no parece una clave privada de Tauri (minisign). Esperaba un archivo .key generado con `tauri signer generate`.",
+        ))
+    }
+}
+
+/// Path for a new updater key: `~/.tauri/<app>-<timestamp>.key`.
+pub fn new_signing_key_path(project_path: &Path) -> AppResult<PathBuf> {
+    let home = home_dir().ok_or_else(|| {
+        AppError::new(ErrorCode::Config, "no se encontró la carpeta del usuario")
+    })?;
+    let directory = home.join(".tauri");
+    std::fs::create_dir_all(&directory)?;
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    Ok(directory.join(format!("{}-{stamp}.key", app_name(project_path))))
+}
+
+/// Replaces the updater `pubkey` in `tauri.conf.json` without reformatting the
+/// rest of the file.
+pub fn write_public_key(project_path: &Path, public_key: &str) -> AppResult<PathBuf> {
+    let path = project_path.join("src-tauri/tauri.conf.json");
+    let raw = std::fs::read_to_string(&path)?;
+    let value: serde_json::Value = serde_json::from_str(&raw).map_err(|error| {
+        AppError::new(ErrorCode::Config, "tauri.conf.json no es un JSON válido")
+            .with_details(error.to_string())
+    })?;
+    let current = value
+        .pointer("/plugins/updater/pubkey")
+        .or_else(|| value.pointer("/tauri/updater/pubkey"))
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorCode::Config,
+                "el proyecto no tiene una pubkey de updater en tauri.conf.json",
+            )
+        })?;
+
+    std::fs::write(&path, raw.replacen(current, public_key, 1))?;
+    Ok(path)
 }
 
 fn detect_framework(
@@ -1417,6 +1590,91 @@ mod tests {
         let last = last_compiled(dir.path()).unwrap();
         assert_eq!(last.version, "1.0.3");
         assert_eq!(last.built_at.as_deref(), Some("2026-12-06T10:00:00Z"));
+    }
+
+    #[test]
+    fn reads_public_key_ids() {
+        let raw = base64::engine::general_purpose::STANDARD.encode(
+            "untrusted comment: minisign public key: A746B033CD82247D\nRWQ=\n",
+        );
+        assert_eq!(public_key_id(&raw).as_deref(), Some("A746B033CD82247D"));
+        assert_eq!(
+            public_key_id("untrusted comment: minisign public key: 704373B4C0D4BF53")
+                .as_deref(),
+            Some("704373B4C0D4BF53")
+        );
+        assert_eq!(public_key_id("hola"), None);
+    }
+
+    #[test]
+    fn rejects_google_client_secrets_and_accepts_tauri_keys() {
+        let key = format!("dW50cnVzdGVk{}", "A".repeat(120));
+        assert!(validate_signing_key(&key).is_ok());
+        assert!(validate_signing_key("untrusted comment: minisign encrypted secret key").is_ok());
+
+        let google = r#"{"web":{"client_secret":"GOCSPX-x","project_id":"demo"}}"#;
+        let error = validate_signing_key(google).unwrap_err();
+        assert!(error.message.contains("client_secret"));
+        assert!(validate_signing_key("hola").is_err());
+    }
+
+    #[test]
+    fn finds_matching_signing_keys_in_home_and_project() {
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let public = base64::engine::general_purpose::STANDARD.encode(
+            "untrusted comment: minisign public key: A746B033CD82247D\nRWQ=\n",
+        );
+
+        std::fs::create_dir_all(project.path().join("src-tauri")).unwrap();
+        std::fs::write(
+            project.path().join("src-tauri/tauri.conf.json"),
+            format!(r#"{{"plugins":{{"updater":{{"pubkey":"{public}"}}}}}}"#),
+        )
+        .unwrap();
+
+        let directory = home.path().join(".tauri");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("fica.key"), "private").unwrap();
+        std::fs::write(directory.join("fica.key.pub"), &public).unwrap();
+        std::fs::write(project.path().join("other.key"), "private").unwrap();
+
+        let candidates = signing_candidates_in(project.path(), Some(home.path()));
+        let matching = candidates
+            .iter()
+            .find(|candidate| candidate.matches_project)
+            .expect("matching key");
+        assert!(matching.path.ends_with("fica.key"));
+        assert_eq!(
+            matching.public_key.as_deref(),
+            Some("A746B033CD82247D")
+        );
+        assert!(
+            candidates
+                .iter()
+                .any(|candidate| candidate.path.ends_with("other.key") && !candidate.matches_project)
+        );
+    }
+
+    #[test]
+    fn updates_the_pubkey_without_reformatting_the_config() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
+        let config = dir.path().join("src-tauri/tauri.conf.json");
+        std::fs::write(
+            &config,
+            "{\n  \"productName\": \"Demo\",\n  \"plugins\": {\n    \"updater\": {\n      \"pubkey\": \"OLD\",\n      \"endpoints\": [\"https://example.test/latest.json\"]\n    }\n  }\n}\n",
+        )
+        .unwrap();
+
+        let path = write_public_key(dir.path(), "NEW").unwrap();
+        let raw = std::fs::read_to_string(path).unwrap();
+        assert!(raw.contains("\"pubkey\": \"NEW\""));
+        assert!(raw.contains("\"productName\": \"Demo\""));
+        assert!(raw.contains("https://example.test/latest.json"));
+
+        std::fs::write(&config, "{\"productName\":\"Demo\"}").unwrap();
+        assert!(write_public_key(dir.path(), "NEW").is_err());
     }
 
     #[test]

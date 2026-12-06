@@ -13,9 +13,26 @@ pub struct BuildInfo {
     pub web_providers: Vec<ProviderId>,
     pub requires_signing: bool,
     pub signing_configured: bool,
+    pub signing_candidates: Vec<SigningCandidate>,
     pub last_compiled_version: Option<String>,
     pub last_compiled_at: Option<String>,
     pub last_compiled_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SigningCandidate {
+    pub path: String,
+    pub public_key: Option<String>,
+    pub matches_project: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedSigning {
+    pub path: String,
+    pub public_key: String,
+    pub config_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

@@ -110,8 +110,21 @@ keychain (solo se inyecta al proceso de build). Si no hay clave, compila sin
 artefactos de updater: los instaladores se generan igual y se pueden subir a
 GitHub. También se detecta la variable de entorno si ya está definida.
 
+En **Publicar → Firma de actualizaciones** la app lista las claves `.key` que
+encuentra en `~/.tauri` y en el proyecto, e indica si su clave pública coincide
+con la `pubkey` configurada en `tauri.conf.json`. Desde ahí puedes **usar una
+clave existente**, **elegir un archivo `.key`** o **generar una nueva** (esta
+última actualiza la `pubkey` del proyecto). Las instalaciones antiguas deberán
+instalar esa versión manualmente una vez para recibir las siguientes
+actualizaciones.
+
+> Un `client_secret_....apps.googleusercontent.com.json` es un secreto OAuth de
+> Google/Firebase, **no** una clave de Tauri. La clave de firma es un archivo
+> `.key` generado con `tauri signer generate`. MlaGIT rechaza el JSON con un
+> mensaje explícito si intentas usarlo.
+
 Cada compilación se archiva en **`MlaGIT/<versión>/`** dentro del proyecto:
-instaladores, `build.log` y `manifest.json`. La carpeta se añade sola a
+archivos del release, `build.log` y `manifest.json`. La carpeta se añade sola a
 `.git/info/exclude` para no ensuciar `git status`. En Publicar aparece
 "Guardado en …" con un botón para abrirla.
 

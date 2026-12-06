@@ -13,6 +13,7 @@ import type {
   DetectedGithubToken,
   Detection,
   FileDiff,
+  GeneratedSigning,
   GithubConnection,
   LastVersion,
   MergeResult,
@@ -210,6 +211,14 @@ export const api = {
     commands.publishSetSigning(projectId, key, password ?? null),
   publishClearSigning: (projectId: string): Promise<null> =>
     commands.publishClearSigning(projectId),
+  publishImportSigning: (
+    projectId: string,
+    path: string,
+    password?: string,
+  ): Promise<null> =>
+    commands.publishImportSigning(projectId, path, password ?? null),
+  publishGenerateSigning: (projectId: string): Promise<GeneratedSigning> =>
+    commands.publishGenerateSigning(projectId),
 
   githubDetectCli: (): Promise<DetectedGithubToken | null> =>
     commands.githubDetectCli(),

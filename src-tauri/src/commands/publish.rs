@@ -7,7 +7,7 @@ use crate::db::queries::list_provider_links;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult, LastVersion, ReleaseAsset};
+use crate::domain::publish::{BuildInfo, BuildResult, GeneratedSigning, LastVersion, ReleaseAsset};
 use crate::publish;
 
 fn build_info(state: &AppState, project_id: &str) -> AppResult<(String, BuildInfo)> {
@@ -230,6 +230,88 @@ pub fn publish_clear_signing(
     state.secrets.delete(&signing_key(&project_id))?;
     state.secrets.delete(&signing_password(&project_id))?;
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn publish_import_signing(
+    state: State<'_, AppState>,
+    project_id: String,
+    path: String,
+    password: Option<String>,
+) -> AppResult<()> {
+    let content = std::fs::read_to_string(&path).map_err(|error| {
+        AppError::new(ErrorCode::Io, "no se pudo leer la clave")
+            .with_details(error.to_string())
+    })?;
+    crate::publish::validate_signing_key(&content)?;
+
+    state.secrets.set(&signing_key(&project_id), content.trim())?;
+    match password.filter(|value| !value.is_empty()) {
+        Some(password) => state
+            .secrets
+            .set(&signing_password(&project_id), &password)?,
+        None => state
+            .secrets
+            .delete(&signing_password(&project_id))?,
+    }
+    Ok(())
+}
+
+/// Generates a new updater key, stores it in the keychain and rewrites the
+/// project's `pubkey`. Existing installs must be updated manually once.
+#[tauri::command]
+#[specta::specta]
+pub async fn publish_generate_signing(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<GeneratedSigning> {
+    let (path, info) = build_info(&state, &project_id)?;
+    if info.kind != "tauri" {
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "solo los proyectos Tauri usan clave de firma",
+        ));
+    }
+
+    let key_path = crate::publish::new_signing_key_path(Path::new(&path))?;
+    let command = format!(
+        "npx --no-install tauri signer generate -w \"{}\" --force --ci",
+        key_path.display()
+    );
+    let project_path = std::path::PathBuf::from(&path);
+    let key_for_build = key_path.clone();
+    let result = blocking(move || {
+        crate::publish::run(&project_path, &command, &[])
+    })
+    .await?;
+
+    if !result.success {
+        let _ = std::fs::remove_file(&key_path);
+        let _ = std::fs::remove_file(key_path.with_extension("key.pub"));
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "no se pudo generar la clave de firma",
+        )
+        .with_details(result.output));
+    }
+
+    let private = std::fs::read_to_string(&key_for_build)?;
+    crate::publish::validate_signing_key(&private)?;
+    state
+        .secrets
+        .set(&signing_key(&project_id), private.trim())?;
+    state.secrets.delete(&signing_password(&project_id))?;
+
+    let public_path = key_for_build.with_extension("key.pub");
+    let public_key = std::fs::read_to_string(&public_path)?.trim().to_string();
+    let config_path = crate::publish::write_public_key(Path::new(&path), &public_key)?;
+
+    Ok(GeneratedSigning {
+        path: key_for_build.to_string_lossy().into_owned(),
+        public_key,
+        config_path: config_path.to_string_lossy().into_owned(),
+    })
 }
 
 #[tauri::command]
