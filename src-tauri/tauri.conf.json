@@ -5,7 +5,7 @@
   "identifier": "com.mlagit.app",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:6666",
+    "devUrl": "http://localhost:6670",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },

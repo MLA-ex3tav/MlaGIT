@@ -32,7 +32,7 @@ npm run tauri build
 
 | Script | Qué hace |
 |---|---|
-| `npm run dev` | Solo el frontend (Vite) en `localhost:6666`. |
+| `npm run dev` | Solo el frontend (Vite) en `localhost:6670`. |
 | `npm run build` | Type-check + build del frontend. |
 | `npm test` | Tests de UI con Vitest. |
 | `npm run tauri dev` | App completa. |
@@ -63,11 +63,11 @@ npm run tauri build
 ## Solución de problemas
 
 - **La ventana no abre y el log dice `Found another Vite dev process for this
-  project at http://localhost:6666`**: quedó un Vite huérfano de una ejecución
+  project at http://localhost:6670`**: quedó un Vite huérfano de una ejecución
   anterior ocupando el puerto. Libéralo y mata instancias viejas de la app:
 
   ```powershell
-  Get-NetTCPConnection -LocalPort 6666 -State Listen | Select-Object OwningProcess
+  Get-NetTCPConnection -LocalPort 6670 -State Listen | Select-Object OwningProcess
   Stop-Process -Id <PID> -Force
   Get-Process mlagit -ErrorAction SilentlyContinue | Stop-Process -Force
   ```

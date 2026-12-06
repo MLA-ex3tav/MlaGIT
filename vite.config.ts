@@ -26,14 +26,14 @@ export default defineConfig(() => ({
   },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
-    port: 6666,
+    port: 6670,
     strictPort: true,
     host: host || false,
     hmr: host
       ? {
           protocol: "ws",
           host,
-          port: 6667,
+          port: 6671,
         }
       : undefined,
     watch: {
