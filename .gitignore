@@ -1,0 +1,28 @@
+# Dependencias
+node_modules/
+src-tauri/target/
+
+# Build
+dist/
+dist-ssr/
+*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Editor / SO
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Entorno
+.env
+.env.*
+
+# Tauri
+src-tauri/gen/schemas/
