@@ -1,0 +1,32 @@
+use serde::{Deserialize, Serialize};
+
+use crate::domain::provider::ProviderId;
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildInfo {
+    pub version: Option<String>,
+    pub kind: String,
+    pub build_command: Option<String>,
+    pub is_web: bool,
+    pub web_providers: Vec<ProviderId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildResult {
+    pub success: bool,
+    pub command: String,
+    pub output: String,
+    pub duration_ms: u32,
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDeployResult {
+    pub provider: ProviderId,
+    pub triggered: bool,
+    pub message: String,
+    pub url: Option<String>,
+}

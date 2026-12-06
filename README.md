@@ -43,6 +43,20 @@ npm run tauri build
   `read:org`.
 - También puedes pegar un token en su campo y pulsar **Enter**.
 
+## Publicar
+
+La pestaña **Publicar** detecta la versión y el comando de compilación del
+proyecto:
+
+- **Compilar**: ejecuta `npm/pnpm/yarn/bun run build`, `npm run tauri build` o
+  `cargo build --release` según el proyecto, y muestra la salida y el resultado.
+- **Apps de escritorio**: botón **Publicar vX en GitHub** que crea el tag y la
+  release en el repo vinculado.
+- **Proyectos web** (Vercel/Netlify/Cloudflare detectados): solo aparecen los
+  botones de despliegue. Vercel relanza el último deployment con el último
+  commit, Netlify lanza un build y Cloudflare abre su panel para el despliegue
+  manual.
+
 ## Scripts
 
 | Script | Qué hace |

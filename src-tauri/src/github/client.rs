@@ -479,6 +479,38 @@ impl GithubClient {
             body: release.body,
         })
     }
+
+    /// Creates a release (and its tag) on the given commitish.
+    pub async fn publish_release(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        tag: &str,
+        name: &str,
+        target_commitish: Option<&str>,
+    ) -> AppResult<ReleaseInfo> {
+        let url = format!("{}/repos/{owner}/{repo}/releases", self.api);
+        let mut body = json!({
+            "tag_name": tag,
+            "name": name,
+            "draft": false,
+            "prerelease": false,
+        });
+        if let Some(target) = target_commitish {
+            body["target_commitish"] = json!(target);
+        }
+        let release: ReleaseDto = self.post_json(pat, &url, body).await?;
+        Ok(ReleaseInfo {
+            tag: release.tag_name,
+            name: release.name,
+            draft: release.draft,
+            prerelease: release.prerelease,
+            created_at: release.created_at,
+            url: release.html_url,
+            body: release.body,
+        })
+    }
 }
 
 fn api_error(status: u16, remaining: &str, details: String) -> AppError {
@@ -831,8 +863,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn captures_rate_limit_headers() {
-        let server = MockServer::start().await;
+    async fn captures_rate_limit_headers() {        let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/user"))
             .respond_with(
@@ -852,5 +883,36 @@ mod tests {
         assert_eq!(rate.limit, 5000);
         assert_eq!(rate.remaining, 4321);
         assert_eq!(rate.reset_at, 1767225600);
+    }
+
+    #[tokio::test]
+    async fn publishes_a_release_on_a_target_branch() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/releases"))
+            .and(body_json(json!({
+                "tag_name": "v1.2.3",
+                "name": "v1.2.3",
+                "draft": false,
+                "prerelease": false,
+                "target_commitish": "main"
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "tag_name": "v1.2.3",
+                "name": "v1.2.3",
+                "draft": false,
+                "prerelease": false,
+                "created_at": "2026-12-01T10:00:00Z",
+                "html_url": "https://github.com/mla/demo/releases/tag/v1.2.3",
+                "body": null
+            })))
+            .mount(&server)
+            .await;
+
+        let release = client(&server)
+            .publish_release("pat", "mla", "demo", "v1.2.3", "v1.2.3", Some("main"))
+            .await
+            .unwrap();
+        assert_eq!(release.tag, "v1.2.3");
     }
 }

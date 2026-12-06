@@ -1,6 +1,8 @@
 import { commands } from "@/lib/bindings";
 import type {
   BranchInfo,
+  BuildInfo,
+  BuildResult,
   CommitResult,
   CommitSummary,
   ConflictFile,
@@ -18,6 +20,7 @@ import type {
   ProviderHealth,
   ProviderId,
   ProviderInfo,
+  ProviderDeployResult,
   PullRequestDetail,
   PullRequestSummary,
   RateLimit,
@@ -180,6 +183,18 @@ export const api = {
   providersImportDetected: (
     providerId: ProviderId,
   ): Promise<ProviderHealth> => commands.providersImportDetected(providerId),
+  providersDeploy: (
+    projectId: string,
+    providerId: ProviderId,
+  ): Promise<ProviderDeployResult> =>
+    commands.providersDeploy(projectId, providerId),
+
+  publishInfo: (projectId: string): Promise<BuildInfo> =>
+    commands.publishInfo(projectId),
+  publishBuild: (projectId: string): Promise<BuildResult> =>
+    commands.publishBuild(projectId),
+  publishRelease: (projectId: string, version: string): Promise<ReleaseInfo> =>
+    commands.publishRelease(projectId, version),
 
   githubDetectCli: (): Promise<DetectedGithubToken | null> =>
     commands.githubDetectCli(),

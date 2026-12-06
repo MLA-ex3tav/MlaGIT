@@ -2,6 +2,13 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
+- [ ] Publicar detecta la versión de `package.json`/`Cargo.toml` y el comando de
+      compilación correcto.
+- [ ] "Compilar vX" ejecuta el build y muestra salida, duración y resultado.
+- [ ] En un proyecto web solo salen los botones de despliegue (no el release de
+      GitHub); Vercel/Netlify se lanzan y Cloudflare abre su panel.
+- [ ] En una app de escritorio, "Publicar vX en GitHub" crea tag y release.
+- [ ] Una versión inválida se rechaza con mensaje.
 - [ ] Con GitHub CLI instalado, aparece "GitHub CLI · ••••xxxx" y el botón
       "Usar token de GitHub CLI" conecta la cuenta.
 - [ ] Si hay tokens de Vercel/Netlify/Wrangler/Supabase/flyctl, aparecen en

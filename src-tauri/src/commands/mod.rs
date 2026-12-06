@@ -2,6 +2,7 @@ pub mod github;
 pub mod git;
 pub mod projects;
 pub mod providers;
+pub mod publish;
 
 use std::sync::{Arc, RwLock};
 

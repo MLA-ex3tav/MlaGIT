@@ -4,6 +4,7 @@ use crate::commands::AppState;
 use crate::domain::deploy::{DeployCard, DetectedCredential, ProviderHealth, ProviderInfo};
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
+use crate::domain::publish::ProviderDeployResult;
 use crate::secrets::cli_import;
 
 fn parse_provider(id: &str) -> AppResult<ProviderId> {
@@ -80,4 +81,15 @@ pub async fn providers_deploys(
     project_id: String,
 ) -> AppResult<Vec<DeployCard>> {
     state.provider_service().deploys(&project_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn providers_deploy(
+    state: State<'_, AppState>,
+    project_id: String,
+    provider_id: String,
+) -> AppResult<ProviderDeployResult> {
+    let id = parse_provider(&provider_id)?;
+    state.provider_service().deploy(&project_id, id).await
 }

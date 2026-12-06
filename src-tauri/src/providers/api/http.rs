@@ -81,6 +81,36 @@ where
     })
 }
 
+pub async fn post_empty<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    token: &str,
+    url: &str,
+    provider: ProviderId,
+) -> AppResult<T> {
+    let response = client
+        .post(url)
+        .bearer_auth(token)
+        .header("user-agent", "MlaGIT/0.1")
+        .send()
+        .await
+        .map_err(|err| {
+            AppError::new(
+                ErrorCode::Network,
+                format!("{}: no se pudo contactar con la API", provider.display_name()),
+            )
+            .retryable()
+            .with_details(err.to_string())
+        })?;
+    let response = ensure_success(response, provider).await?;
+    response.json::<T>().await.map_err(|err| {
+        AppError::new(
+            ErrorCode::Network,
+            format!("{}: respuesta de la API inválida", provider.display_name()),
+        )
+        .with_details(err.to_string())
+    })
+}
+
 async fn ensure_success(
     response: Response,
     provider: ProviderId,

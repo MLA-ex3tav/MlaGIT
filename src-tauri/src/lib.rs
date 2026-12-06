@@ -5,6 +5,7 @@ pub mod git;
 pub mod github;
 pub mod projects;
 pub mod providers;
+pub mod publish;
 pub mod secrets;
 
 use std::sync::{Arc, RwLock};
@@ -80,8 +81,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::providers::providers_test,
             commands::providers::providers_clear_token,
             commands::providers::providers_deploys,
+            commands::providers::providers_deploy,
             commands::providers::providers_detect,
             commands::providers::providers_import_detected,
+            commands::publish::publish_info,
+            commands::publish::publish_build,
+            commands::publish::publish_release,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -114,6 +119,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::deploy::ProviderHealth>()
         .typ::<domain::deploy::DetectedCredential>()
         .typ::<domain::github_api::DetectedGithubToken>()
+        .typ::<domain::publish::BuildInfo>()
+        .typ::<domain::publish::BuildResult>()
+        .typ::<domain::publish::ProviderDeployResult>()
         .typ::<domain::error::AppError>()
 }
 

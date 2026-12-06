@@ -6,9 +6,10 @@ use crate::domain::deploy::DeployState;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
 
-use super::http::get_json;
+use super::http::{get_json, post_json};
 use super::{
-    DeployProvider, DeploySnapshot, ProviderAccount, ProviderLink, ProviderProject, ResolvedTarget,
+    DeployProvider, DeploySnapshot, DeployTrigger, ProviderAccount, ProviderLink, ProviderProject,
+    ResolvedTarget,
 };
 
 const API_BASE: &str = "https://api.vercel.com";
@@ -72,8 +73,7 @@ struct DeploymentsResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeploymentDto {
-    #[serde(rename = "uid")]
-    _uid: String,
+    uid: String,
     url: String,
     ready_state: Option<String>,
     state: Option<String>,
@@ -86,6 +86,11 @@ struct DeploymentDto {
 struct DeployMetaDto {
     github_commit_sha: Option<String>,
     github_commit_message: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreatedDeployment {
+    url: Option<String>,
 }
 
 #[async_trait]
@@ -193,6 +198,55 @@ impl DeployProvider for Vercel {
             created_at,
         })
     }
+
+    async fn deploy(
+        &self,
+        http: &reqwest::Client,
+        token: &str,
+        project: &ProviderProject,
+        link: &ProviderLink,
+        config: &Value,
+    ) -> AppResult<DeployTrigger> {
+        let target = self.resolve(http, token, project, link, config).await?;
+
+        let url = format!(
+            "{}/v6/deployments?projectId={}&limit=1",
+            self.base, target.id
+        );
+        let deployments: DeploymentsResponse = get_json(http, token, &url, self.id()).await?;
+        let Some(latest) = deployments.deployments.into_iter().next() else {
+            return Err(AppError::new(
+                ErrorCode::Config,
+                "Vercel: no hay un deploy previo para redesplegar",
+            ));
+        };
+
+        let body = serde_json::json!({
+            "name": target.label,
+            "deploymentId": latest.uid,
+            "target": "production",
+            "withLatestCommit": true,
+        });
+        let created: CreatedDeployment = post_json(
+            http,
+            token,
+            &format!("{}/v13/deployments?forceNew=1", self.base),
+            self.id(),
+            &body,
+        )
+        .await?;
+
+        Ok(DeployTrigger {
+            message: format!("Deploy de {} lanzado en Vercel", target.label),
+            url: created.url.map(|url| {
+                if url.starts_with("http") {
+                    url
+                } else {
+                    format!("https://{url}")
+                }
+            }),
+        })
+    }
 }
 
 fn matches_project(candidate: &ProjectDto, project: &ProviderProject) -> bool {
@@ -277,8 +331,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn maps_deployment_state_and_commit() {
-        let server = MockServer::start().await;
+    async fn maps_deployment_state_and_commit() {        let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/v6/deployments"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -314,5 +367,54 @@ mod tests {
         assert_eq!(snapshot.deploy_url.as_deref(), Some("https://demo-abc.vercel.app"));
         assert_eq!(snapshot.commit_sha.as_deref(), Some("abc1234"));
         assert!(snapshot.created_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn redeploys_the_latest_deployment() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v9/projects/prj_1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "prj_1",
+                "name": "demo"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v6/deployments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "deployments": [{
+                    "uid": "dpl_1",
+                    "url": "demo-old.vercel.app"
+                }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v13/deployments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "url": "demo-new.vercel.app"
+            })))
+            .mount(&server)
+            .await;
+
+        let trigger = Vercel::with_base(&server.uri())
+            .deploy(
+                &reqwest::Client::new(),
+                "token",
+                &project(),
+                &ProviderLink {
+                    external_id: "prj_1".to_string(),
+                    external_label: None,
+                },
+                &Value::Null,
+            )
+            .await
+            .unwrap();
+        assert!(trigger.message.contains("Vercel"));
+        assert_eq!(
+            trigger.url.as_deref(),
+            Some("https://demo-new.vercel.app")
+        );
     }
 }

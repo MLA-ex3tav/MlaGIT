@@ -102,6 +102,24 @@ impl GithubService {
         let (owner, repo, pat) = self.context(project_id)?;
         self.client.create_release(&pat, &owner, &repo, input).await
     }
+
+    pub async fn publish_release(
+        &self,
+        project_id: &str,
+        tag: &str,
+        name: &str,
+        target_commitish: Option<&str>,
+    ) -> AppResult<ReleaseInfo> {
+        let project = self
+            .repo
+            .find(project_id)?
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "proyecto no encontrado"))?;
+        let (owner, repo, pat) = self.context(project_id)?;
+        let target = target_commitish.or(project.default_branch.as_deref());
+        self.client
+            .publish_release(&pat, &owner, &repo, tag, name, target)
+            .await
+    }
 }
 
 #[cfg(test)]

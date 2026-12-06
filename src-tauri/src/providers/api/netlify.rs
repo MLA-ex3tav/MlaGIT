@@ -6,9 +6,10 @@ use crate::domain::deploy::DeployState;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
 
-use super::http::get_json;
+use super::http::{get_json, post_empty};
 use super::{
-    DeployProvider, DeploySnapshot, ProviderAccount, ProviderLink, ProviderProject, ResolvedTarget,
+    DeployProvider, DeploySnapshot, DeployTrigger, ProviderAccount, ProviderLink, ProviderProject,
+    ResolvedTarget,
 };
 
 const API_BASE: &str = "https://api.netlify.com/api/v1";
@@ -159,6 +160,27 @@ impl DeployProvider for Netlify {
             created_at: deploy.created_at,
         })
     }
+
+    async fn deploy(
+        &self,
+        http: &reqwest::Client,
+        token: &str,
+        project: &ProviderProject,
+        link: &ProviderLink,
+        config: &Value,
+    ) -> AppResult<DeployTrigger> {
+        let target = self.resolve(http, token, project, link, config).await?;
+        let url = format!(
+            "{}/sites/{}/builds?clear_cache=true",
+            self.base, target.id
+        );
+        let _build: Value = post_empty(http, token, &url, self.id()).await?;
+
+        Ok(DeployTrigger {
+            message: format!("Build de {} lanzado en Netlify", target.label),
+            url: Some(target.web_url),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -219,8 +241,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolves_by_repo_url() {
-        let server = MockServer::start().await;
+    async fn resolves_by_repo_url() {        let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/sites"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
@@ -254,5 +275,48 @@ mod tests {
             .unwrap();
         assert_eq!(resolved.id, "site_1");
         assert_eq!(resolved.web_url, "https://demo.netlify.app");
+    }
+
+    #[tokio::test]
+    async fn triggers_a_build() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/sites/site_1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "site_1",
+                "name": "demo",
+                "ssl_url": "https://demo.netlify.app"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/sites/site_1/builds"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "build_1",
+                "deploy_id": "dep_1",
+                "done": false
+            })))
+            .mount(&server)
+            .await;
+
+        let trigger = Netlify::with_base(&server.uri())
+            .deploy(
+                &reqwest::Client::new(),
+                "token",
+                &ProviderProject {
+                    name: "demo".to_string(),
+                    owner: Some("mla".to_string()),
+                    repo: Some("demo".to_string()),
+                },
+                &ProviderLink {
+                    external_id: "site_1".to_string(),
+                    external_label: None,
+                },
+                &Value::Null,
+            )
+            .await
+            .unwrap();
+        assert!(trigger.message.contains("Netlify"));
+        assert_eq!(trigger.url.as_deref(), Some("https://demo.netlify.app"));
     }
 }

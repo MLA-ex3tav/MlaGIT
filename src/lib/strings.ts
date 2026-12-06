@@ -90,6 +90,7 @@ export const strings = {
     branches: "Branches",
     github: "GitHub",
     deploys: "Deploys",
+    publish: "Publicar",
   },
   changes: {
     staged: "Preparados",
@@ -195,8 +196,7 @@ export const strings = {
     loading: "Cargando archivo…",
   },
   providers: {
-    title: "Proveedores de deploy",
-    connect: "Conectar",
+    title: "Proveedores de deploy",    connect: "Conectar",
     disconnect: "Desconectar",
     test: "Probar",
     tokenPlaceholder: "Token de API",
@@ -212,5 +212,30 @@ export const strings = {
     connectToast: "Proveedor conectado.",
     disconnectToast: "Proveedor desconectado.",
     testOk: "Conexión correcta.",
+  },
+  publish: {
+    title: "Compilar y publicar",
+    version: "Versión",
+    command: "Comando detectado",
+    noCommand: "No se detectó un comando de compilación para este proyecto.",
+    build: "Compilar",
+    building: "Compilando…",
+    buildOk: "Compilación completada",
+    buildFailed: "La compilación falló",
+    output: "Salida",
+    deployTitle: "Despliegue web",
+    deployHint:
+      "Proyecto web: publica en el proveedor donde está alojado. Vercel y Netlify se lanzan desde aquí; Cloudflare abre su panel.",
+    deployIn: "Desplegar en",
+    panel: "Abrir panel",
+    noWebProvider:
+      "No se detectó proveedor web. Añade vercel.json, netlify.toml o wrangler.toml al proyecto.",
+    releaseTitle: "Release en GitHub",
+    releaseHint:
+      "Crea un tag y una release con la versión actual en el repositorio vinculado.",
+    release: "Publicar en GitHub",
+    releasing: "Publicando…",
+    released: "Release creada",
+    manual: "Despliegue manual",
   },
 } as const;

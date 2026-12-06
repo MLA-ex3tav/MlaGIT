@@ -51,8 +51,12 @@ export const commands = {
 	providersTest: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_test", { providerId }, options),
 	providersClearToken: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("providers_clear_token", { providerId }, options),
 	providersDeploys: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeployCard_Serialize[]>("providers_deploys", { projectId }, options),
+	providersDeploy: (projectId: string, providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderDeployResult_Serialize>("providers_deploy", { projectId, providerId }, options),
 	providersDetect: (options?: InvokeOptions) => __TAURI_INVOKE<DetectedCredential[]>("providers_detect", undefined, options),
 	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
+	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
+	publishBuild: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId }, options),
+	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize>("publish_release", { projectId, version }, options),
 };
 
 /* Types */
@@ -90,6 +94,42 @@ export type BranchInfo_Serialize = {
 	isCurrent: boolean,
 	isRemote: boolean,
 	upstream: string | null,
+};
+
+export type BuildInfo = BuildInfo_Serialize | BuildInfo_Deserialize;
+
+export type BuildInfo_Deserialize = {
+	version?: string | null,
+	kind: string,
+	buildCommand?: string | null,
+	isWeb: boolean,
+	webProviders: ProviderId[],
+};
+
+export type BuildInfo_Serialize = {
+	version: string | null,
+	kind: string,
+	buildCommand: string | null,
+	isWeb: boolean,
+	webProviders: ProviderId[],
+};
+
+export type BuildResult = BuildResult_Serialize | BuildResult_Deserialize;
+
+export type BuildResult_Deserialize = {
+	success: boolean,
+	command: string,
+	output: string,
+	durationMs: number,
+	exitCode?: number | null,
+};
+
+export type BuildResult_Serialize = {
+	success: boolean,
+	command: string,
+	output: string,
+	durationMs: number,
+	exitCode: number | null,
 };
 
 export type CheckRun = CheckRun_Serialize | CheckRun_Deserialize;
@@ -360,6 +400,22 @@ export type Project_Serialize = {
 	githubRepo: string | null,
 	createdAt: string,
 	lastOpenedAt: string | null,
+};
+
+export type ProviderDeployResult = ProviderDeployResult_Serialize | ProviderDeployResult_Deserialize;
+
+export type ProviderDeployResult_Deserialize = {
+	provider: ProviderId,
+	triggered: boolean,
+	message: string,
+	url?: string | null,
+};
+
+export type ProviderDeployResult_Serialize = {
+	provider: ProviderId,
+	triggered: boolean,
+	message: string,
+	url: string | null,
 };
 
 export type ProviderHealth = ProviderHealth_Serialize | ProviderHealth_Deserialize;

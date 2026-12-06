@@ -11,6 +11,7 @@ use crate::db::{now_iso, Db};
 use crate::domain::deploy::{DeployCard, DeployState, ProviderHealth, ProviderInfo};
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
+use crate::domain::publish::ProviderDeployResult;
 use crate::projects::ProjectRepo;
 use crate::secrets::SecretStore;
 
@@ -146,8 +147,7 @@ impl ProviderService {
         }
     }
 
-    pub async fn deploys(&self, project_id: &str) -> AppResult<Vec<DeployCard>> {
-        let project = self
+    pub async fn deploys(&self, project_id: &str) -> AppResult<Vec<DeployCard>> {        let project = self
             .repo
             .find(project_id)?
             .ok_or_else(|| AppError::new(ErrorCode::NotFound, "proyecto no encontrado"))?;
@@ -265,6 +265,84 @@ impl ProviderService {
         }
 
         Ok(cards)
+    }
+
+    /// Triggers a deploy on the provider. If the provider has no safe API for
+    /// it (Cloudflare/Supabase/Fly), returns the panel URL for a manual deploy.
+    pub async fn deploy(
+        &self,
+        project_id: &str,
+        provider_id: ProviderId,
+    ) -> AppResult<ProviderDeployResult> {
+        let project = self
+            .repo
+            .find(project_id)?
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "proyecto no encontrado"))?;
+        let links = self.db.with(|conn| list_provider_links(conn, project_id))?;
+        let link = links
+            .iter()
+            .find(|link| link.provider_id == provider_id.as_str())
+            .ok_or_else(|| {
+                AppError::new(
+                    ErrorCode::NotFound,
+                    "el proyecto no tiene ese proveedor detectado",
+                )
+            })?;
+
+        let provider = provider_for(provider_id).ok_or_else(unsupported)?;
+        let token = self.secrets.get(&token_key(provider_id))?.ok_or_else(|| {
+            AppError::new(
+                ErrorCode::AuthMissing,
+                "configura el token del proveedor en Ajustes",
+            )
+        })?;
+
+        let config = self
+            .db
+            .with(|conn| list_providers(conn))?
+            .iter()
+            .find(|row| row.id == provider_id.as_str())
+            .and_then(|row| row.config_json.as_deref())
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+            .unwrap_or(Value::Null);
+
+        let project_ctx = ProviderProject {
+            name: project.name.clone(),
+            owner: project.github_owner.clone(),
+            repo: project.github_repo.clone(),
+        };
+        let api_link = ApiLink {
+            external_id: link.external_id.clone(),
+            external_label: link.external_label.clone(),
+        };
+
+        match provider
+            .deploy(&self.http, &token, &project_ctx, &api_link, &config)
+            .await
+        {
+            Ok(trigger) => Ok(ProviderDeployResult {
+                provider: provider_id,
+                triggered: true,
+                message: trigger.message,
+                url: trigger.url,
+            }),
+            Err(error) if error.code == ErrorCode::ProviderUnsupported => {
+                let web_url = match provider
+                    .resolve(&self.http, &token, &project_ctx, &api_link, &config)
+                    .await
+                {
+                    Ok(target) => Some(target.web_url),
+                    Err(_) => link.web_url.clone(),
+                };
+                Ok(ProviderDeployResult {
+                    provider: provider_id,
+                    triggered: false,
+                    message: error.message,
+                    url: web_url,
+                })
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
