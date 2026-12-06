@@ -1,0 +1,185 @@
+use crate::db::queries::{
+    self, delete_project, find_project, find_project_by_path, insert_project, list_projects,
+    touch_project, upsert_provider_link, ProviderLinkInput,
+};
+use crate::db::{Db, NewProject, ProjectRow};
+use crate::domain::error::AppResult;
+use crate::providers::{Confidence, Detection};
+
+/// Persistence boundary for projects and their provider links.
+#[derive(Clone)]
+pub struct ProjectRepo {
+    db: Db,
+}
+
+impl ProjectRepo {
+    pub fn new(db: Db) -> Self {
+        Self { db }
+    }
+
+    pub fn insert(&self, project: &NewProject) -> AppResult<ProjectRow> {
+        self.db.with(|conn| insert_project(conn, project))
+    }
+
+    pub fn list(&self) -> AppResult<Vec<ProjectRow>> {
+        self.db.with(list_projects)
+    }
+
+    pub fn find(&self, id: &str) -> AppResult<Option<ProjectRow>> {
+        self.db.with(|conn| find_project(conn, id))
+    }
+
+    pub fn find_by_path(&self, canonical: &str) -> AppResult<Option<ProjectRow>> {
+        self.db.with(|conn| find_project_by_path(conn, canonical))
+    }
+
+    pub fn touch(&self, id: &str) -> AppResult<()> {
+        self.db.with(|conn| touch_project(conn, id))
+    }
+
+    pub fn remove(&self, id: &str) -> AppResult<()> {
+        self.db.with(|conn| delete_project(conn, id))
+    }
+
+    /// Persists a detection. Detections without a provider id are stored with
+    /// an empty `external_id` meaning "detected, pending resolution by name".
+    pub fn link_provider(&self, project_id: &str, detection: &Detection) -> AppResult<String> {
+        let config_json = serde_json::json!({
+            "sourceFile": detection.source_file,
+            "confidence": detection.confidence,
+        })
+        .to_string();
+
+        let input = ProviderLinkInput {
+            provider_id: detection.provider,
+            external_id: detection.external_id.clone().unwrap_or_default(),
+            external_label: detection.external_label.clone(),
+            web_url: None,
+            auto_detected: true,
+            config_json: Some(config_json),
+        };
+
+        self.db
+            .with(|conn| upsert_provider_link(conn, project_id, &input))
+    }
+
+    pub fn count_links(&self, project_id: &str) -> AppResult<i64> {
+        self.db.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM provider_links WHERE project_id = ?1",
+                [project_id],
+                |row| row.get(0),
+            )?)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::error::ErrorCode;
+    use crate::domain::provider::ProviderId;
+    use std::path::PathBuf;
+
+    fn repo() -> ProjectRepo {
+        ProjectRepo::new(Db::open_in_memory().unwrap())
+    }
+
+    fn project(name: &str, path: &str) -> NewProject {
+        NewProject {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.to_string(),
+            path: PathBuf::from(path),
+            remote_url: Some(format!("https://github.com/mla/{name}.git")),
+            default_branch: Some("main".to_string()),
+            github_owner: Some("mla".to_string()),
+            github_repo: Some(name.to_string()),
+            github_id: None,
+        }
+    }
+
+    fn detection(provider: ProviderId, external_id: Option<&str>) -> Detection {
+        Detection {
+            provider,
+            source_file: "vercel.json".to_string(),
+            external_id: external_id.map(str::to_string),
+            external_label: external_id.map(str::to_string),
+            confidence: if external_id.is_some() {
+                Confidence::Exact
+            } else {
+                Confidence::NameOnly
+            },
+        }
+    }
+
+    #[test]
+    fn insert_is_idempotent_by_path() {
+        let repo = repo();
+        repo.insert(&project("demo", "C:/demo")).unwrap();
+        let err = repo.insert(&project("otro", "C:/demo")).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Config);
+    }
+
+    #[test]
+    fn link_twice_keeps_single_deploy_row() {
+        let repo = repo();
+        let stored = repo.insert(&project("demo", "C:/demo")).unwrap();
+        repo.link_provider(&stored.id, &detection(ProviderId::Vercel, Some("prj_1")))
+            .unwrap();
+        repo.link_provider(&stored.id, &detection(ProviderId::Vercel, Some("prj_1")))
+            .unwrap();
+
+        assert_eq!(repo.count_links(&stored.id).unwrap(), 1);
+        let statuses: i64 = repo
+            .db
+            .with(|conn| {
+                Ok(conn.query_row("SELECT count(*) FROM deploy_status", [], |row| row.get(0))?)
+            })
+            .unwrap();
+        assert_eq!(statuses, 1);
+    }
+
+    #[test]
+    fn link_without_external_id_is_stored_pending() {
+        let repo = repo();
+        let stored = repo.insert(&project("demo", "C:/demo")).unwrap();
+        repo.link_provider(&stored.id, &detection(ProviderId::Vercel, None))
+            .unwrap();
+
+        let external_id: String = repo
+            .db
+            .with(|conn| {
+                Ok(conn.query_row(
+                    "SELECT external_id FROM provider_links WHERE project_id = ?1",
+                    [&stored.id],
+                    |row| row.get(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(external_id, "");
+    }
+
+    #[test]
+    fn list_orders_by_last_opened() {
+        let repo = repo();
+        let first = repo.insert(&project("a", "C:/a")).unwrap();
+        let second = repo.insert(&project("b", "C:/b")).unwrap();
+        repo.touch(&second.id).unwrap();
+
+        let listed = repo.list().unwrap();
+        assert_eq!(listed[0].id, second.id);
+        assert_eq!(listed[1].id, first.id);
+    }
+
+    #[test]
+    fn find_by_path_returns_registered_project() {
+        let repo = repo();
+        let stored = repo.insert(&project("demo", "C:/demo")).unwrap();
+        assert_eq!(
+            repo.find_by_path("C:/demo").unwrap().map(|p| p.id),
+            Some(stored.id.clone())
+        );
+        assert!(repo.find_by_path("C:/nope").unwrap().is_none());
+        let _ = queries::get_setting;
+    }
+}

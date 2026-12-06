@@ -2,6 +2,8 @@ pub mod db;
 pub mod domain;
 pub mod git;
 pub mod github;
+pub mod projects;
+pub mod providers;
 pub mod secrets;
 
 use tauri_specta::Builder;
