@@ -60,6 +60,23 @@ npm run tauri build
 - La app solo acepta repos de los owners de tu cuenta u organizaciones cuando
   la allowlist está configurada.
 
+## Solución de problemas
+
+- **La ventana no abre y el log dice `Found another Vite dev process for this
+  project at http://localhost:6666`**: quedó un Vite huérfano de una ejecución
+  anterior ocupando el puerto. Libéralo y mata instancias viejas de la app:
+
+  ```powershell
+  Get-NetTCPConnection -LocalPort 6666 -State Listen | Select-Object OwningProcess
+  Stop-Process -Id <PID> -Force
+  Get-Process mlagit -ErrorAction SilentlyContinue | Stop-Process -Force
+  ```
+
+  Vite 8 bloquea el arranque si detecta otro servidor del mismo proyecto.
+- **La ventana abre pero se ve en blanco en desarrollo**: pulsa `Ctrl+Shift+I`
+  y revisa la consola de DevTools; el CSP estricto solo se aplica al build de
+  producción.
+
 ## Documentación
 
 - Spec de diseño: `docs/superpowers/specs/2026-12-05-mlagit-design.md`
