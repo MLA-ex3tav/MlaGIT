@@ -32,6 +32,9 @@
       compilar + release.
 - [ ] La tarjeta muestra **Última publicada** con la release más reciente y
       enlaces para verla.
+- [ ] También muestra **Última compilada** con la versión, la fecha y
+      "Abrir carpeta"; se mantiene tras reiniciar la app.
+- [ ] Si no hay builds archivados, la línea de última compilada no aparece.
 - [ ] Los botones **Parche / Menor / Mayor** rellenan 1.0.4 / 1.1.0 / 2.0.0
       (o el salto correcto desde la última) y respetan el prefijo `v`.
 - [ ] Publicar crea el tag con el estilo de las releases existentes.

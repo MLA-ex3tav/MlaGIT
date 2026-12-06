@@ -598,5 +598,6 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   updater: si hay clave privada se firma; si no, se compila sin artefactos de
   updater. "Publicar en GitHub" sube los instaladores del último build. Cada
   compilación se archiva en `MlaGIT/<versión>/` (instaladores, log y manifiesto)
-  y esa carpeta se excluye de git.
+  y esa carpeta se excluye de git. La UI muestra la última versión publicada y
+  la última compilada.
 - Sin backend, sin telemetría, sin cuentas propias.

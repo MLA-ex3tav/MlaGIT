@@ -138,6 +138,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
 
     let is_web =
         web_framework || (!native && (!web_providers.is_empty() || web_config));
+    let compiled = last_compiled(project_path);
 
     BuildInfo {
         version: package
@@ -152,7 +153,66 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         web_providers,
         requires_signing: tauri_requires_signing(project_path),
         signing_configured: false,
+        last_compiled_version: compiled.as_ref().map(|build| build.version.clone()),
+        last_compiled_at: compiled.as_ref().and_then(|build| build.built_at.clone()),
+        last_compiled_dir: compiled
+            .as_ref()
+            .map(|build| build.directory.to_string_lossy().into_owned()),
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct CompiledBuild {
+    pub version: String,
+    pub built_at: Option<String>,
+    pub directory: std::path::PathBuf,
+}
+
+/// Reads the most recent `MlaGIT/<version>/manifest.json`.
+pub fn last_compiled(project_path: &Path) -> Option<CompiledBuild> {
+    let entries = std::fs::read_dir(project_path.join("MlaGIT")).ok()?;
+    let mut builds = Vec::new();
+
+    for entry in entries.flatten() {
+        let directory = entry.path();
+        if !directory.is_dir() {
+            continue;
+        }
+
+        let manifest = std::fs::read_to_string(directory.join("manifest.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+        let version = manifest
+            .as_ref()
+            .and_then(|value| value.get("version"))
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .or_else(|| {
+                directory
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .map(str::to_string)
+            })?;
+        let built_at = manifest
+            .as_ref()
+            .and_then(|value| value.get("builtAt"))
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .or_else(|| {
+                let modified = directory.metadata().ok()?.modified().ok()?;
+                Some(chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339())
+            });
+
+        builds.push(CompiledBuild {
+            version,
+            built_at,
+            directory,
+        });
+    }
+
+    builds
+        .into_iter()
+        .max_by(|left, right| left.built_at.cmp(&right.built_at))
 }
 
 fn tauri_requires_signing(project_path: &Path) -> bool {
@@ -890,6 +950,29 @@ mod tests {
         let exclude =
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("MlaGIT/").count(), 1);
+    }
+
+    #[test]
+    fn finds_the_last_compiled_version() {
+        let dir = tempfile::tempdir().unwrap();
+        for (version, built_at) in [
+            ("1.0.2", "2026-12-01T10:00:00Z"),
+            ("1.0.3", "2026-12-06T10:00:00Z"),
+        ] {
+            let folder = dir.path().join("MlaGIT").join(version);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(
+                folder.join("manifest.json"),
+                format!(
+                    r#"{{"version":"{version}","builtAt":"{built_at}"}}"#
+                ),
+            )
+            .unwrap();
+        }
+
+        let last = last_compiled(dir.path()).unwrap();
+        assert_eq!(last.version, "1.0.3");
+        assert_eq!(last.built_at.as_deref(), Some("2026-12-06T10:00:00Z"));
     }
 
     #[test]

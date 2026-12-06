@@ -240,6 +240,7 @@ export const strings = {
     released: "Release creada",
     manual: "Despliegue manual",
     lastPublished: "Última publicada",
+    lastCompiled: "Última compilada",
     view: "Ver",
     suggest: "Siguiente:",
     patch: "Parche",

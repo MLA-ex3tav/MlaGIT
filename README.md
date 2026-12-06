@@ -61,11 +61,13 @@ En la página principal (**Resumen**) de cada proyecto:
 
 La cabecera muestra el framework detectado (con su logo oficial) y accesos
 directos para abrir la carpeta y el repositorio. Debajo, **Última publicada**
-indica la release más reciente (GitHub o tag local) y ofrece **Parche / Menor /
-Mayor** con la siguiente versión calculada (1.0.3 → 1.0.4 · 1.1.0 · 2.0.0),
-respetando el prefijo `v` de las releases existentes. La navegación queda en
-cuatro secciones: **Resumen**, **Código** (Cambios, Historial y Branches),
-**GitHub** y **Deploys**. Cada proyecto abre siempre en Resumen.
+indica la release más reciente (GitHub o tag local) y **Última compilada** la
+última carpeta `MlaGIT/<versión>/` con su fecha y acceso directo. Los botones
+**Parche / Menor / Mayor** proponen la siguiente versión (1.0.3 → 1.0.4 ·
+1.1.0 · 2.0.0), respetando el prefijo `v` de las releases existentes. La
+navegación queda en cuatro secciones: **Resumen**, **Código** (Cambios,
+Historial y Branches), **GitHub** y **Deploys**. Cada proyecto abre siempre en
+Resumen.
 
 Los logos de frameworks y proveedores son los oficiales (Simple Icons vía
 `react-icons`), y la información del proyecto se muestra en secciones planas

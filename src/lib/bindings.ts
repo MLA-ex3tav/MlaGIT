@@ -110,6 +110,9 @@ export type BuildInfo_Deserialize = {
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
 	signingConfigured: boolean,
+	lastCompiledVersion?: string | null,
+	lastCompiledAt?: string | null,
+	lastCompiledDir?: string | null,
 };
 
 export type BuildInfo_Serialize = {
@@ -121,6 +124,9 @@ export type BuildInfo_Serialize = {
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
 	signingConfigured: boolean,
+	lastCompiledVersion: string | null,
+	lastCompiledAt: string | null,
+	lastCompiledDir: string | null,
 };
 
 export type BuildResult = BuildResult_Serialize | BuildResult_Deserialize;

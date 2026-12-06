@@ -98,6 +98,9 @@ describe("PublishPanel", () => {
       isWeb: true,
       requiresSigning: false,
       signingConfigured: false,
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       webProviders: ["vercel"],
     });
 
@@ -122,6 +125,9 @@ describe("PublishPanel", () => {
       isWeb: false,
       requiresSigning: false,
       signingConfigured: false,
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       webProviders: [],
     });
 
@@ -160,6 +166,9 @@ describe("PublishPanel", () => {
       isWeb: false,
       requiresSigning: false,
       signingConfigured: false,
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       webProviders: [],
     });
 
@@ -167,6 +176,7 @@ describe("PublishPanel", () => {
 
     expect(await screen.findByDisplayValue("1.0.4")).toBeInTheDocument();
     expect(screen.getByText(/última publicada/i)).toBeInTheDocument();
+    expect(screen.getByText(/última compilada/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /menor 1\.1\.0/i }));
     expect(screen.getByDisplayValue("1.1.0")).toBeInTheDocument();
@@ -183,6 +193,9 @@ describe("PublishPanel", () => {
       webProviders: [],
       requiresSigning: true,
       signingConfigured: false,
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
     });
 
     renderPanel();

@@ -13,6 +13,9 @@ pub struct BuildInfo {
     pub web_providers: Vec<ProviderId>,
     pub requires_signing: bool,
     pub signing_configured: bool,
+    pub last_compiled_version: Option<String>,
+    pub last_compiled_at: Option<String>,
+    pub last_compiled_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

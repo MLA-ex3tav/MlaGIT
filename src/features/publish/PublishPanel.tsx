@@ -16,7 +16,7 @@ import type {
   ProviderId,
   PublishedRelease,
 } from "@/lib/bindings";
-import { fileName, providerLabels } from "@/lib/format";
+import { fileName, formatDateTime, providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { bumpVersion } from "@/lib/version";
 
@@ -169,6 +169,31 @@ export function PublishPanel({ project }: { project: Project }) {
               onClick={() => void openUrl(last.data?.url as string)}
             >
               {strings.publish.view}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+
+      {info.data?.lastCompiledVersion ? (
+        <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span>{strings.publish.lastCompiled}:</span>
+          <span className="font-mono text-foreground">
+            {info.data.lastCompiledVersion}
+          </span>
+          {info.data.lastCompiledAt ? (
+            <span>· {formatDateTime(info.data.lastCompiledAt)}</span>
+          ) : null}
+          {info.data.lastCompiledDir ? (
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() =>
+                void openPath(
+                  info.data?.lastCompiledDir as string,
+                ).catch(() => undefined)
+              }
+            >
+              {strings.publish.openFolder}
             </button>
           ) : null}
         </p>
