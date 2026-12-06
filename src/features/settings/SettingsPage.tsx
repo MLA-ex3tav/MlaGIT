@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { GitBranchIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { GithubLogo } from "@/components/brand-icon";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -101,12 +101,12 @@ export function SettingsPage({
 
         <section className="space-y-3">
           <h3 className="flex items-center gap-2 text-sm font-medium">
-            <GitBranchIcon className="size-4" />
+            <GithubLogo className="size-4" />
             {strings.settings.github}
           </h3>
 
           {connection ? (
-            <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
+            <div className="space-y-2 rounded-lg bg-muted/20 p-3 text-sm">
               <p>
                 {strings.settings.connectedAs}{" "}
                 <strong>{connection.login}</strong>

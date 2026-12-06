@@ -1,17 +1,20 @@
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import {
   CloudUploadIcon,
   ExternalLinkIcon,
   FolderOpenIcon,
   GitBranchIcon,
-  GitPullRequestIcon,
   HomeIcon,
   Trash2Icon,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  FrameworkIcon,
+  GithubLogo,
+} from "@/components/brand-icon";
 import { usePublishInfo } from "@/features/publish/hooks";
 import { ProjectOverview } from "@/features/projects/ProjectOverview";
 import { useRemoveProject } from "@/features/projects/hooks";
@@ -30,11 +33,11 @@ type TabId = "overview" | "code" | "github" | "deploys";
 const tabs: Array<{
   id: TabId;
   label: string;
-  icon: typeof HomeIcon;
+  icon: ComponentType<{ className?: string }>;
 }> = [
   { id: "overview", label: strings.tabs.overview, icon: HomeIcon },
   { id: "code", label: strings.tabs.code, icon: GitBranchIcon },
-  { id: "github", label: strings.tabs.github, icon: GitPullRequestIcon },
+  { id: "github", label: strings.tabs.github, icon: GithubLogo },
   { id: "deploys", label: strings.tabs.deploys, icon: CloudUploadIcon },
 ];
 
@@ -71,7 +74,11 @@ export function ProjectWorkspace({
                 {project.name}
               </h2>
               {info.data?.framework ? (
-                <span className="rounded-full border bg-muted/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <span className="flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                  <FrameworkIcon
+                    framework={info.data.kind}
+                    className="size-3"
+                  />
                   {info.data.framework}
                 </span>
               ) : null}

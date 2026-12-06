@@ -58,13 +58,17 @@ En la página principal (**Resumen**) de cada proyecto:
   `tauri build`) y **Publicar vX en GitHub**, que crea el tag y la release en la
   branch actual.
 
-La cabecera muestra el framework detectado y accesos directos para abrir la
-carpeta y el repositorio. Debajo, **Última publicada** indica la release más
-reciente (GitHub o tag local) y ofrece **Parche / Menor / Mayor** con la
-siguiente versión calculada (1.0.3 → 1.0.4 · 1.1.0 · 2.0.0), respetando el
-prefijo `v` de las releases existentes. La navegación queda en cuatro
-secciones: **Resumen**, **Código** (Cambios, Historial y Branches), **GitHub**
-y **Deploys**. Cada proyecto abre siempre en Resumen.
+La cabecera muestra el framework detectado (con su logo oficial) y accesos
+directos para abrir la carpeta y el repositorio. Debajo, **Última publicada**
+indica la release más reciente (GitHub o tag local) y ofrece **Parche / Menor /
+Mayor** con la siguiente versión calculada (1.0.3 → 1.0.4 · 1.1.0 · 2.0.0),
+respetando el prefijo `v` de las releases existentes. La navegación queda en
+cuatro secciones: **Resumen**, **Código** (Cambios, Historial y Branches),
+**GitHub** y **Deploys**. Cada proyecto abre siempre en Resumen.
+
+Los logos de frameworks y proveedores son los oficiales (Simple Icons vía
+`react-icons`), y la información del proyecto se muestra en secciones planas
+para reducir el número de recuadros.
 
 ## Scripts
 

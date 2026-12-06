@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProviderIcon } from "@/components/brand-icon";
 import { api } from "@/lib/api";
 import type { ProviderId, ProviderInfo } from "@/lib/bindings";
 import { providerLabels, providerTokenUrls } from "@/lib/format";
@@ -60,9 +61,12 @@ function ProviderRow({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+    <div className="flex flex-wrap items-center gap-2 border-b py-3 last:border-b-0">
       <div className="min-w-40">
-        <p className="text-sm font-medium">{providerLabels[id]}</p>
+        <p className="flex items-center gap-1.5 text-sm font-medium">
+          <ProviderIcon provider={id} className="size-3.5" />
+          {providerLabels[id]}
+        </p>
         <p className="text-xs text-muted-foreground">
           {info?.hasToken
             ? `${strings.providers.connectedAs} ${info.accountLabel ?? "—"}`
@@ -147,7 +151,7 @@ export function ProviderSettings() {
       <h3 className="text-sm font-medium">{strings.providers.title}</h3>
 
       {detected.data && detected.data.length > 0 ? (
-        <div className="rounded-lg border border-dashed p-3">
+        <div className="rounded-lg bg-muted/30 p-3">
           <p className="text-xs font-medium">
             {strings.providers.detectedTitle}
           </p>
@@ -157,6 +161,7 @@ export function ProviderSettings() {
                 key={item.provider}
                 className="flex flex-wrap items-center gap-2 text-xs"
               >
+                <ProviderIcon provider={item.provider} className="size-3.5" />
                 <span className="font-medium">
                   {providerLabels[item.provider]}
                 </span>

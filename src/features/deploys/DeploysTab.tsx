@@ -9,6 +9,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ProviderIcon } from "@/components/brand-icon";
 import type { DeployCard, DeployState, Project } from "@/lib/bindings";
 import { formatDateTime, providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
@@ -65,12 +66,15 @@ function DeployTile({ card }: { card: DeployCard }) {
     : null;
 
   return (
-    <article className="rounded-lg border bg-card p-4">
+    <article className="rounded-xl bg-muted/20 p-4">
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold">
-            {providerLabels[card.provider]}
-          </h3>
+          <div className="flex items-center gap-2">
+            <ProviderIcon provider={card.provider} />
+            <h3 className="text-sm font-semibold">
+              {providerLabels[card.provider]}
+            </h3>
+          </div>
           <p className="truncate text-xs text-muted-foreground">
             {card.externalLabel ?? "—"}
           </p>

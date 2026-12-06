@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ProviderIcon } from "@/components/brand-icon";
 import { api, toAppError } from "@/lib/api";
 import type {
   BuildResult,
@@ -92,7 +93,7 @@ export function PublishPanel({ project }: { project: Project }) {
   const canBuild = Boolean(info.data?.buildCommand);
 
   return (
-    <section className="space-y-3 rounded-lg border bg-card p-4">
+    <section className="space-y-3 rounded-xl bg-muted/20 p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">
           {isWeb ? strings.publish.deployTitle : strings.publish.title}
@@ -133,9 +134,11 @@ export function PublishPanel({ project }: { project: Project }) {
               {info.data?.webProviders.map((providerId) => (
                 <Button
                   key={providerId}
+                  className="gap-1.5"
                   onClick={() => deploy.mutate(providerId)}
                   disabled={deploy.isPending}
                 >
+                  <ProviderIcon provider={providerId} className="size-3.5" />
                   {strings.publish.deployIn} {providerLabels[providerId]}
                 </Button>
               ))}

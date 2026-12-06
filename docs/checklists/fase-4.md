@@ -2,6 +2,11 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
+- [ ] La cabecera muestra el framework con su **logo oficial** y la pestaña
+      GitHub usa el logo de GitHub.
+- [ ] Los botones de despliegue y los ajustes muestran los logos de Vercel,
+      Netlify, Cloudflare, Supabase y Fly.io.
+- [ ] La información del proyecto se ve en filas planas, con menos recuadros.
 - [ ] La cabecera muestra el framework detectado (Tauri, Electron, Capacitor,
       Next.js, Flutter…) y abre carpeta/repositorio.
 - [ ] Cambiar de proyecto vuelve siempre a Resumen.

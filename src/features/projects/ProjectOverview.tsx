@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 import { PublishPanel } from "@/features/publish/PublishPanel";
 import { useDetections } from "@/features/projects/hooks";
+import { ProviderIcon } from "@/components/brand-icon";
 
 function Info({
   label,
@@ -18,19 +19,19 @@ function Info({
   className?: string;
 }) {
   return (
-    <div className={cn("rounded-lg border bg-card p-3", className)}>
-      <div className="text-xs uppercase tracking-wide text-muted-foreground">
+    <div className={cn("min-w-0", className)}>
+      <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">
         {label}
-      </div>
-      <div
+      </dt>
+      <dd
         className={cn(
-          "mt-1 truncate text-sm",
+          "mt-0.5 truncate text-sm",
           mono && "font-mono text-xs sm:text-sm",
         )}
         title={value}
       >
         {value}
-      </div>
+      </dd>
     </div>
   );
 }
@@ -44,11 +45,12 @@ export function ProjectOverview({ project }: { project: Project }) {
         <PublishPanel project={project} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
         <Info
           label={strings.overview.remote}
           value={project.remoteUrl ?? strings.overview.noRemote}
           mono
+          className="sm:col-span-2"
         />
         <Info
           label={strings.overview.branch}
@@ -78,6 +80,10 @@ export function ProjectOverview({ project }: { project: Project }) {
                 key={`${detection.provider}-${detection.sourceFile}`}
                 className="flex items-center gap-2 rounded-full border bg-muted/40 px-3 py-1 text-xs"
               >
+                <ProviderIcon
+                  provider={detection.provider}
+                  className="size-3"
+                />
                 <span className="font-medium">
                   {providerLabels[detection.provider]}
                 </span>

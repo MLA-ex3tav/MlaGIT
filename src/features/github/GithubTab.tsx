@@ -2,6 +2,7 @@ import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { Button } from "@/components/ui/button";
+import { GithubLogo } from "@/components/brand-icon";
 import { useGithubConnection } from "@/features/projects/hooks";
 import type { Project, RateLimit } from "@/lib/bindings";
 import { formatDateTime, repoSegment } from "@/lib/format";
@@ -70,9 +71,10 @@ export function GithubTab({ project }: { project: Project }) {
         <Button
           size="xs"
           variant="ghost"
-          className="font-mono"
+          className="gap-1.5 font-mono"
           onClick={() => void openUrl(`https://github.com/${repoFullName}`)}
         >
+          <GithubLogo className="size-3.5" />
           {repoFullName}
         </Button>
         <RateBadge rate={rate.data} />

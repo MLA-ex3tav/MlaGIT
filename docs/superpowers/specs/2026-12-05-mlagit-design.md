@@ -592,5 +592,6 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   Electron, Capacitor, Expo, React Native, Flutter y los principales frameworks
   web; navegación en cuatro secciones (Resumen, Código, GitHub, Deploys). La
   publicación muestra la última versión subida y sugiere parche/menor/mayor
-  respetando el prefijo del tag.
+  respetando el prefijo del tag. Logos oficiales (Simple Icons) y secciones
+  planas para reducir recuadros.
 - Sin backend, sin telemetría, sin cuentas propias.
