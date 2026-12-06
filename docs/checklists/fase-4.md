@@ -2,6 +2,11 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
+- [ ] Al compilar se crea `MlaGIT/<versión>/` con los instaladores,
+      `build.log` y `manifest.json`.
+- [ ] Publicar muestra "Guardado en …" y el botón "Abrir carpeta".
+- [ ] Recompilar la misma versión sobrescribe los archivos de esa carpeta.
+- [ ] `MlaGIT/` aparece en `.git/info/exclude` y no ensucia `git status`.
 - [ ] Un proyecto Tauri con `createUpdaterArtifacts` compila **sin clave** y
       genera los instaladores (sin `.sig`).
 - [ ] Con la clave configurada, el build genera también los `.sig` y el release

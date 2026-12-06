@@ -596,5 +596,7 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   planas para reducir recuadros. Feedback: barra de progreso global, estados de
   carga por sección y notificaciones de error deduplicadas. Builds Tauri con
   updater: si hay clave privada se firma; si no, se compila sin artefactos de
-  updater. "Publicar en GitHub" sube los instaladores del último build.
+  updater. "Publicar en GitHub" sube los instaladores del último build. Cada
+  compilación se archiva en `MlaGIT/<versión>/` (instaladores, log y manifiesto)
+  y esa carpeta se excluye de git.
 - Sin backend, sin telemetría, sin cuentas propias.

@@ -88,6 +88,11 @@ keychain (solo se inyecta al proceso de build). Si no hay clave, compila sin
 artefactos de updater: los instaladores se generan igual y se pueden subir a
 GitHub. También se detecta la variable de entorno si ya está definida.
 
+Cada compilación se archiva en **`MlaGIT/<versión>/`** dentro del proyecto:
+instaladores, `build.log` y `manifest.json`. La carpeta se añade sola a
+`.git/info/exclude` para no ensuciar `git status`. En Publicar aparece
+"Guardado en …" con un botón para abrirla.
+
 ## Scripts
 
 | Script | Qué hace |
