@@ -10,7 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-05-mlagit-design.md` §4.2, §8, §16-Fase 1.
 
-**Estado:** en ejecución (2026-12-06).
+**Estado:** implementada (2026-12-06). Verificación: 100 tests Rust, 13 tests UI,
+build de producción y smoke test real por WebView2 DevTools (Cambios, Historial
+y Branches con un repositorio existente). Checklist: `docs/checklists/fase-1.md`.
 
 ## Global Constraints
 

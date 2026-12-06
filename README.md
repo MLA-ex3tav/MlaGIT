@@ -3,10 +3,12 @@
 Gestor de escritorio, local-first, para **tus** proyectos: control de versiones
 Git real sobre el disco, operaciones de GitHub y estado de despliegues.
 
-Estado actual: **Fase 0** (base). Ya registra proyectos locales y clonados,
-aplica la allowlist de GitHub y detecta Vercel, Firebase, Netlify, Cloudflare,
-Supabase y Fly.io por archivos de configuración. Las operaciones Git, las PRs y
-el estado de deploy llegan en las fases 1–4.
+Estado actual: **Fase 1** (Git). Registra proyectos locales y clonados, aplica
+la allowlist de GitHub y detecta Vercel, Firebase, Netlify, Cloudflare,
+Supabase y Fly.io. El ciclo Git diario ya es funcional: status, diff, staging
+por archivo y por hunk, commit/amend, fetch/pull/push, historial, branches,
+merge y resolución básica de conflictos. Las PRs, Actions y el estado de deploy
+llegan en las fases 2–4.
 
 ## Requisitos
 
@@ -43,13 +45,15 @@ npm run tauri build
 - `src/` — React 19 + TypeScript + Tailwind 4 + shadcn/ui (estilo base-nova).
   Solo consume comandos tipados generados por `tauri-specta` en
   `src/lib/bindings.ts`; nunca ve tokens.
-- `src-tauri/src/commands/` — superficie IPC: proyectos y GitHub.
+- `src-tauri/src/commands/` — superficie IPC: proyectos, GitHub y Git.
 - `src-tauri/src/domain/` — tipos y `AppError` con códigos estables.
 - `src-tauri/src/db/` — SQLite (WAL), migraciones y queries.
-- `src-tauri/src/git/` — parseo de remotos, escaneo y clonado con libgit2.
+- `src-tauri/src/git/` — motor Git: status, diff, stage por hunk, commit,
+  sync, branches, historial y conflictos con libgit2.
 - `src-tauri/src/github/` — cliente REST, verificación de PAT y allowlist.
 - `src-tauri/src/providers/` — detección por archivo para los seis proveedores.
 - `src-tauri/src/projects/` — servicio que orquesta alta, allowlist y detección.
+- `src/features/git/` — workspace del proyecto: Cambios, Historial y Branches.
 
 ## Seguridad
 
@@ -81,4 +85,4 @@ npm run tauri build
 
 - Spec de diseño: `docs/superpowers/specs/2026-12-05-mlagit-design.md`
 - Plan de Fase 0: `docs/superpowers/plans/2026-12-06-mlagit-fase-0-base.md`
-- Checklist manual: `docs/checklists/fase-0.md`
+- Checklist manual: `docs/checklists/fase-0.md` y `docs/checklists/fase-1.md`
