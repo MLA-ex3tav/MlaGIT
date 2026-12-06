@@ -20,6 +20,9 @@ use github::{Allowlist, GithubAccount, GithubClient};
 use providers::{Confidence, Detection};
 use secrets::{KeyringStore, SecretStore};
 
+#[cfg(debug_assertions)]
+const BINDINGS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts");
+
 #[tauri::command]
 #[specta::specta]
 fn app_version() -> String {
@@ -64,7 +67,7 @@ pub fn run() {
     builder
         .export(
             specta_typescript::Typescript::default(),
-            "../src/lib/bindings.ts",
+            BINDINGS_PATH,
         )
         .expect("failed to export typescript bindings");
 
@@ -111,7 +114,7 @@ mod tests {
         builder
             .export(
                 specta_typescript::Typescript::default(),
-                "../src/lib/bindings.ts",
+                super::BINDINGS_PATH,
             )
             .expect("bindings export failed");
     }
