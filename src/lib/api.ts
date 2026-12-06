@@ -1,9 +1,16 @@
 import { commands } from "@/lib/bindings";
 import type {
+  BranchInfo,
+  CommitResult,
+  CommitSummary,
+  ConflictFile,
   Detection,
+  FileDiff,
   GithubConnection,
+  MergeResult,
   Project,
   ProjectAdded,
+  WorktreeStatus,
 } from "@/lib/bindings";
 
 export type AppErrorShape = {
@@ -55,4 +62,58 @@ export const api = {
   connectGithub: (token: string): Promise<GithubConnection> =>
     commands.githubConnect(token),
   disconnectGithub: (): Promise<null> => commands.githubDisconnect(),
+
+  gitStatus: (projectId: string): Promise<WorktreeStatus> =>
+    commands.gitStatus(projectId),
+  gitDiff: (
+    projectId: string,
+    staged: boolean,
+    path: string | null,
+  ): Promise<FileDiff[]> => commands.gitDiff(projectId, staged, path),
+  gitCommitDiff: (
+    projectId: string,
+    sha: string,
+    path: string | null,
+  ): Promise<FileDiff[]> => commands.gitCommitDiff(projectId, sha, path),
+  gitStage: (projectId: string, paths: string[]): Promise<null> =>
+    commands.gitStage(projectId, paths),
+  gitUnstage: (projectId: string, paths: string[]): Promise<null> =>
+    commands.gitUnstage(projectId, paths),
+  gitStageHunks: (
+    projectId: string,
+    path: string,
+    hunkIds: number[],
+  ): Promise<null> => commands.gitStageHunks(projectId, path, hunkIds),
+  gitCommit: (
+    projectId: string,
+    message: string,
+    amend: boolean,
+  ): Promise<CommitResult> => commands.gitCommit(projectId, message, amend),
+  gitFetch: (projectId: string): Promise<null> =>
+    commands.gitFetch(projectId),
+  gitPull: (projectId: string): Promise<MergeResult> =>
+    commands.gitPull(projectId),
+  gitPush: (projectId: string): Promise<string> => commands.gitPush(projectId),
+  gitLog: (projectId: string): Promise<CommitSummary[]> =>
+    commands.gitLog(projectId, 50, 0),
+  gitBranches: (projectId: string): Promise<BranchInfo[]> =>
+    commands.gitBranches(projectId),
+  gitCreateBranch: (
+    projectId: string,
+    name: string,
+    checkout: boolean,
+  ): Promise<null> => commands.gitCreateBranch(projectId, name, checkout),
+  gitCheckout: (projectId: string, name: string): Promise<null> =>
+    commands.gitCheckout(projectId, name),
+  gitDeleteBranch: (projectId: string, name: string): Promise<null> =>
+    commands.gitDeleteBranch(projectId, name),
+  gitMerge: (projectId: string, name: string): Promise<MergeResult> =>
+    commands.gitMerge(projectId, name),
+  gitConflicts: (projectId: string): Promise<ConflictFile[]> =>
+    commands.gitConflicts(projectId),
+  gitResolveConflict: (
+    projectId: string,
+    path: string,
+    strategy: "ours" | "theirs",
+  ): Promise<null> => commands.gitResolveConflict(projectId, path, strategy),
 };

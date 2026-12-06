@@ -6,7 +6,7 @@ import { AppLayout } from "@/app/layout";
 import { Toaster } from "@/components/ui/sonner";
 import { AddProjectDialog } from "@/features/projects/AddProjectDialog";
 import { EmptyState } from "@/features/projects/EmptyState";
-import { ProjectOverview } from "@/features/projects/ProjectOverview";
+import { ProjectWorkspace } from "@/features/git/ProjectWorkspace";
 import {
   queryKeys,
   useGithubConnection,
@@ -89,7 +89,7 @@ function Shell() {
         }
       >
         {selected ? (
-          <ProjectOverview
+          <ProjectWorkspace
             project={selected}
             onRemoved={() => setSelectedId(null)}
           />

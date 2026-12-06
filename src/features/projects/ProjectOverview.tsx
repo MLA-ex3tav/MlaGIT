@@ -1,14 +1,9 @@
-import { Trash2Icon } from "lucide-react";
-import { toast } from "sonner";
-
-import { Button } from "@/components/ui/button";
 import type { Project } from "@/lib/bindings";
-import { toAppError } from "@/lib/api";
 import { compactPath, providerLabels, repoSegment } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
-import { useDetections, useRemoveProject } from "./hooks";
+import { useDetections } from "@/features/projects/hooks";
 
 function Info({
   label,
@@ -39,51 +34,12 @@ function Info({
   );
 }
 
-export function ProjectOverview({
-  project,
-  onRemoved,
-}: {
-  project: Project;
-  onRemoved: () => void;
-}) {
+export function ProjectOverview({ project }: { project: Project }) {
   const { data: detections = [] } = useDetections(project.id);
-  const remove = useRemoveProject();
-
-  async function handleRemove() {
-    if (!window.confirm(strings.overview.removeConfirm)) return;
-    try {
-      await remove.mutateAsync(project.id);
-      toast.success(strings.toast.projectRemoved);
-      onRemoved();
-    } catch (cause) {
-      toast.error(toAppError(cause).message);
-    }
-  }
 
   return (
-    <section className="flex h-full flex-col overflow-auto">
-      <header className="flex items-start justify-between gap-4 border-b px-6 py-4">
-        <div className="min-w-0">
-          <h2 className="truncate font-heading text-xl font-semibold">
-            {project.name}
-          </h2>
-          <p className="truncate text-sm text-muted-foreground">
-            {repoSegment(project.githubOwner, project.githubRepo) ??
-              compactPath(project.path)}
-          </p>
-        </div>
-        <Button
-          variant="destructive"
-          size="sm"
-          onClick={() => void handleRemove()}
-          disabled={remove.isPending}
-        >
-          <Trash2Icon />
-          {strings.overview.remove}
-        </Button>
-      </header>
-
-      <div className="grid gap-3 p-6 sm:grid-cols-2">
+    <section className="h-full overflow-auto p-6">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Info
           label={strings.overview.remote}
           value={project.remoteUrl ?? strings.overview.noRemote}
@@ -100,9 +56,15 @@ export function ProjectOverview({
           mono
           className="sm:col-span-2"
         />
+        <Info
+          label="Ubicación"
+          value={repoSegment(project.githubOwner, project.githubRepo) ?? compactPath(project.path)}
+          mono
+          className="sm:col-span-2"
+        />
       </div>
 
-      <div className="px-6 pb-6">
+      <div className="mt-6">
         <h3 className="mb-2 text-sm font-medium">
           {strings.overview.providers}
         </h3>

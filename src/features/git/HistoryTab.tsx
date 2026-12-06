@@ -1,0 +1,118 @@
+import { useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import type { Project } from "@/lib/bindings";
+import { strings } from "@/lib/strings";
+import { cn } from "@/lib/utils";
+
+import { DiffView } from "./DiffView";
+import { useCommitDiff, useLog } from "./hooks";
+
+function formatDate(timestamp: number) {
+  return new Date(timestamp * 1000).toLocaleString("es-ES", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+export function HistoryTab({ project }: { project: Project }) {
+  const log = useLog(project.id);
+  const [sha, setSha] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!log.data || log.data.length === 0) {
+      setSha(null);
+      return;
+    }
+    if (!sha || !log.data.some((commit) => commit.sha === sha)) {
+      setSha(log.data[0].sha);
+    }
+  }, [log.data, sha]);
+
+  const detail = useCommitDiff(project.id, sha);
+  const [path, setPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPath(detail.data?.[0]?.path ?? null);
+  }, [detail.data]);
+
+  const commit = log.data?.find((candidate) => candidate.sha === sha) ?? null;
+  const file = detail.data?.find((candidate) => candidate.path === path) ?? null;
+
+  if (log.data && log.data.length === 0) {
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        {strings.history.noCommits}
+      </p>
+    );
+  }
+
+  return (
+    <div className="grid h-full grid-cols-[320px_1fr] overflow-hidden">
+      <aside className="overflow-auto border-r p-2">
+        {log.data?.map((item) => {
+          const active = item.sha === sha;
+          return (
+            <button
+              key={item.sha}
+              type="button"
+              onClick={() => setSha(item.sha)}
+              aria-current={active ? "true" : undefined}
+              className={cn(
+                "mb-1 w-full rounded-md px-3 py-2 text-left hover:bg-accent",
+                active && "bg-accent",
+              )}
+            >
+              <span className="block truncate text-sm">{item.summary}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {item.shortSha} · {item.authorName} ·{" "}
+                {formatDate(item.timestamp)}
+              </span>
+            </button>
+          );
+        })}
+      </aside>
+
+      <div className="overflow-auto p-4">
+        {commit ? (
+          <>
+            <header className="mb-4 border-b pb-3">
+              <h2 className="text-base font-semibold">{commit.summary}</h2>
+              <p className="text-xs text-muted-foreground">
+                {commit.shortSha} · {commit.authorName} &lt;{commit.authorEmail}
+                &gt; · {formatDate(commit.timestamp)}
+              </p>
+            </header>
+
+            {detail.data && detail.data.length > 0 ? (
+              <>
+                <div className="mb-3 flex flex-wrap gap-1">
+                  {detail.data.map((change) => (
+                    <Button
+                      key={change.path}
+                      size="xs"
+                      variant={change.path === path ? "secondary" : "ghost"}
+                      className="font-mono"
+                      onClick={() => setPath(change.path)}
+                    >
+                      {change.path}
+                    </Button>
+                  ))}
+                </div>
+                {file ? <DiffView file={file} /> : null}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {strings.changes.noChanges}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {strings.history.selectCommit}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
