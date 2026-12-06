@@ -6,7 +6,7 @@ use git2::Repository;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::project::GithubRepoRef;
 
-use super::remote::parse_remote;
+use super::remote::{parse_remote, sanitize_remote};
 
 /// Maximum size read from a single config file while scanning.
 const MAX_CONFIG_BYTES: u64 = 256 * 1024;
@@ -55,7 +55,7 @@ pub fn scan(path: &Path, config_files: &[&str]) -> AppResult<RepoScan> {
     let remote_url = repo
         .find_remote("origin")
         .ok()
-        .and_then(|remote| remote.url().ok().map(|url| url.to_string()));
+        .and_then(|remote| remote.url().ok().map(|url| sanitize_remote(url)));
     let github = remote_url.as_deref().and_then(parse_remote);
     let default_branch = repo
         .head()

@@ -4,7 +4,8 @@ use crate::db::queries::{
 };
 use crate::db::{Db, NewProject, ProjectRow};
 use crate::domain::error::AppResult;
-use crate::providers::Detection;
+use crate::domain::provider::ProviderId;
+use crate::providers::{Confidence, Detection};
 
 fn detection_to_link(detection: &Detection) -> ProviderLinkInput {
     let config_json = serde_json::json!({
@@ -77,8 +78,60 @@ impl ProjectRepo {
             .with(|conn| upsert_provider_link(conn, project_id, &input))
     }
 
-    pub fn count_links(&self, project_id: &str) -> AppResult<i64> {
-        self.db.with(|conn| {
+    /// Rebuilds the detection DTOs persisted for a project.
+    pub fn detections(&self, project_id: &str) -> AppResult<Vec<Detection>> {
+        let raw: Vec<(String, String, Option<String>, Option<String>)> = self.db.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT provider_id, external_id, external_label, config_json
+                 FROM provider_links WHERE project_id = ?1 ORDER BY provider_id",
+            )?;
+            let rows = stmt
+                .query_map([project_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })?;
+
+        let mut detections = Vec::new();
+        for (provider, external_id, external_label, config_json) in raw {
+            let Ok(provider_id) = provider.parse::<ProviderId>() else {
+                continue;
+            };
+            let parsed = config_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+            let source_file = parsed
+                .as_ref()
+                .and_then(|value| value.get("sourceFile"))
+                .and_then(|value| value.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let confidence = match parsed
+                .as_ref()
+                .and_then(|value| value.get("confidence"))
+                .and_then(|value| value.as_str())
+            {
+                Some("exact") => Confidence::Exact,
+                _ => Confidence::NameOnly,
+            };
+
+            detections.push(Detection {
+                provider: provider_id,
+                source_file,
+                external_id: if external_id.is_empty() {
+                    None
+                } else {
+                    Some(external_id)
+                },
+                external_label,
+                confidence,
+            });
+        }
+        Ok(detections)
+    }
+
+    pub fn count_links(&self, project_id: &str) -> AppResult<i64> {        self.db.with(|conn| {
             Ok(conn.query_row(
                 "SELECT count(*) FROM provider_links WHERE project_id = ?1",
                 [project_id],

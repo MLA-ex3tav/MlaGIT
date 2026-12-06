@@ -6,9 +6,23 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appVersion: (options?: InvokeOptions) => __TAURI_INVOKE<string>("app_version", undefined, options),
+	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize[]>("projects_list", undefined, options),
+	projectsAddLocal: (path: string, init: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ProjectAdded_Serialize>("projects_add_local", { path, init }, options),
+	projectsClone: (repoFullName: string, dest: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectAdded_Serialize>("projects_clone", { repoFullName, dest }, options),
+	projectsDetections: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detection_Serialize[]>("projects_detections", { projectId }, options),
+	projectsRemove: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("projects_remove", { projectId }, options),
+	projectsTouch: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("projects_touch", { projectId }, options),
+	githubConnect: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection>("github_connect", { token }, options),
+	githubConnection: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection | null>("github_connection", undefined, options),
+	githubAllowlist: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("github_allowlist", undefined, options),
+	githubDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<null>("github_disconnect", undefined, options),
 };
 
 /* Types */
+export type Allowlist = {
+	owners: string[],
+};
+
 export type AppError = AppError_Serialize | AppError_Deserialize;
 
 export type AppError_Deserialize = {
@@ -25,14 +39,65 @@ export type AppError_Serialize = {
 	details: string | null,
 };
 
+export type Confidence = "exact" | "name-only";
+
+export type Detection = Detection_Serialize | Detection_Deserialize;
+
+export type Detection_Deserialize = {
+	provider: ProviderId,
+	sourceFile: string,
+	externalId?: string | null,
+	externalLabel?: string | null,
+	confidence: Confidence,
+};
+
+export type Detection_Serialize = {
+	provider: ProviderId,
+	sourceFile: string,
+	externalId: string | null,
+	externalLabel: string | null,
+	confidence: Confidence,
+};
+
 /**
  *  Stable, language-agnostic error codes. The frontend switches on these,
  *  never on the human-readable message.
  */
 export type ErrorCode = "GIT_DETACHED" | "GIT_CONFLICT" | "GIT_AUTH" | "GIT_DIRTY_WORKTREE" | "GIT_NOT_REPO" | "AUTH_MISSING" | "AUTH_INVALID" | "RATE_LIMITED" | "NETWORK" | "NOT_FOUND" | "PROJECT_NOT_ALLOWED" | "PROVIDER_RESOLVE_FAILED" | "PROVIDER_UNSUPPORTED" | "IO" | "CONFIG" | "INTERNAL";
 
+export type GithubAccount = GithubAccount_Serialize | GithubAccount_Deserialize;
+
+export type GithubAccount_Deserialize = {
+	login: string,
+	name?: string | null,
+	avatarUrl?: string | null,
+};
+
+export type GithubAccount_Serialize = {
+	login: string,
+	name: string | null,
+	avatarUrl: string | null,
+};
+
+export type GithubConnection = {
+	login: string,
+	owners: string[],
+};
+
 /**  A project registered in the app. Path is always canonical. */
 export type Project = Project_Serialize | Project_Deserialize;
+
+export type ProjectAdded = ProjectAdded_Serialize | ProjectAdded_Deserialize;
+
+export type ProjectAdded_Deserialize = {
+	project: Project_Deserialize,
+	detections: Detection_Deserialize[],
+};
+
+export type ProjectAdded_Serialize = {
+	project: Project_Serialize,
+	detections: Detection_Serialize[],
+};
 
 /**  A project registered in the app. Path is always canonical. */
 export type Project_Deserialize = {

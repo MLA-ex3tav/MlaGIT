@@ -2,6 +2,19 @@ use crate::domain::project::GithubRepoRef;
 
 const HOST: &str = "github.com";
 
+/// Removes userinfo (which may embed a token) from HTTP(S) remotes before the
+/// URL is stored or displayed.
+pub fn sanitize_remote(url: &str) -> String {
+    if let Some((scheme, rest)) = url.split_once("://") {
+        if let Some((userinfo, host_and_path)) = rest.split_once('@') {
+            if !userinfo.contains('/') {
+                return format!("{scheme}://{host_and_path}");
+            }
+        }
+    }
+    url.to_string()
+}
+
 /// Parses every GitHub remote form we accept (HTTPS, SCP-like, SSH) into
 /// `owner/repo`. Returns `None` for non-GitHub or malformed URLs so callers
 /// never link a project to the wrong repository.
@@ -112,5 +125,22 @@ mod tests {
     #[test]
     fn strips_git_suffix_case_insensitively() {
         assert_eq!(parse_remote("https://github.com/a/b.GIT").unwrap().repo, "b");
+    }
+
+    #[test]
+    fn sanitizes_credentials_from_remote_url() {
+        let cleaned = sanitize_remote("https://x-access-token:ghp_secret@github.com/a/b.git");
+        assert_eq!(cleaned, "https://github.com/a/b.git");
+        assert!(!cleaned.contains("ghp_"));
+        assert_eq!(parse_remote(&cleaned).unwrap().full_name(), "a/b");
+
+        assert_eq!(
+            sanitize_remote("https://github.com/a/b.git"),
+            "https://github.com/a/b.git"
+        );
+        assert_eq!(
+            sanitize_remote("git@github.com:a/b.git"),
+            "git@github.com:a/b.git"
+        );
     }
 }

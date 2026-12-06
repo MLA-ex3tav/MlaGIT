@@ -5,6 +5,8 @@ use crate::domain::error::AppResult;
 
 pub mod keyring_store;
 
+pub use keyring_store::KeyringStore;
+
 pub const GITHUB_PAT: &str = "github/pat";
 pub const GITHUB_LOGIN: &str = "github/login";
 

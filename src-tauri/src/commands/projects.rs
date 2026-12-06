@@ -63,6 +63,16 @@ pub async fn projects_clone(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn projects_detections(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Vec<Detection>> {
+    let service = state.service();
+    blocking(move || service.detections(&project_id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn projects_remove(
     app: AppHandle,
     state: State<'_, AppState>,

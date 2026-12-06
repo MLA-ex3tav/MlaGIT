@@ -48,6 +48,10 @@ impl ProjectService {
         self.repo.remove(id)
     }
 
+    pub fn detections(&self, id: &str) -> AppResult<Vec<Detection>> {
+        self.repo.detections(id)
+    }
+
     /// Registers an existing folder. `init` creates a repository when the
     /// folder is not one yet.
     pub fn add_local(&self, path: &Path, init: bool) -> AppResult<(ProjectRow, Vec<Detection>)> {
