@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { Button } from "@/components/ui/button";
+import { ErrorState, LoadingState } from "@/components/state";
 import type { Project, WorkflowRun } from "@/lib/bindings";
 import { formatDateTime } from "@/lib/format";
 import { strings } from "@/lib/strings";
@@ -43,6 +44,15 @@ export function ActionsPanel({ project }: { project: Project }) {
           {strings.github.refresh}
         </Button>
       </div>
+
+      {actions.isLoading ? <LoadingState /> : null}
+      {actions.isError ? (
+        <ErrorState
+          error={actions.error}
+          onRetry={() => void actions.refetch()}
+          className="mb-3"
+        />
+      ) : null}
 
       {actions.data && actions.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">

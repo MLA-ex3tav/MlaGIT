@@ -21,6 +21,7 @@ export function useStatus(projectId: string) {
     queryFn: () => api.gitStatus(projectId),
     refetchInterval: 3000,
     refetchIntervalInBackground: false,
+    meta: { silent: true },
   });
 }
 

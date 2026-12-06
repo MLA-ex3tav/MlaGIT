@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ErrorState, LoadingState } from "@/components/state";
 import { api } from "@/lib/api";
 import type { CreateRelease_Deserialize, Project } from "@/lib/bindings";
 import { formatDateTime } from "@/lib/format";
@@ -104,6 +105,15 @@ export function ReleasesPanel({ project }: { project: Project }) {
           </p>
         ) : null}
       </form>
+
+      {releases.isLoading ? <LoadingState /> : null}
+      {releases.isError ? (
+        <ErrorState
+          error={releases.error}
+          onRetry={() => void releases.refetch()}
+          className="mb-3"
+        />
+      ) : null}
 
       {releases.data && releases.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">

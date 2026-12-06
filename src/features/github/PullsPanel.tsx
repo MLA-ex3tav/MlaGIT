@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { Button } from "@/components/ui/button";
+import { ErrorState, LoadingState } from "@/components/state";
 import type { CheckRun, Project } from "@/lib/bindings";
 import { formatDateTime } from "@/lib/format";
 import { strings } from "@/lib/strings";
@@ -68,6 +69,14 @@ export function PullsPanel({ project }: { project: Project }) {
         </div>
 
         <div className="flex-1 overflow-auto p-2">
+          {pulls.isLoading ? <LoadingState className="p-2" /> : null}
+          {pulls.isError ? (
+            <ErrorState
+              error={pulls.error}
+              onRetry={() => void pulls.refetch()}
+              className="m-2"
+            />
+          ) : null}
           {pulls.data && pulls.data.length === 0 ? (
             <p className="p-2 text-sm text-muted-foreground">
               {strings.github.noPulls}
@@ -97,6 +106,14 @@ export function PullsPanel({ project }: { project: Project }) {
       </aside>
 
       <div className="overflow-auto p-4">
+        {detail.isLoading ? <LoadingState /> : null}
+        {detail.isError ? (
+          <ErrorState
+            error={detail.error}
+            onRetry={() => void detail.refetch()}
+            className="mb-3"
+          />
+        ) : null}
         {detail.data ? (
           <div className="space-y-4">
             <header className="border-b pb-3">
@@ -179,8 +196,7 @@ export function PullsPanel({ project }: { project: Project }) {
           <p className="text-sm text-muted-foreground">
             {strings.github.selectPull}
           </p>
-        ) : null}
-      </div>
+        ) : null}      </div>
 
       <CreatePullDialog
         projectId={project.id}

@@ -593,5 +593,6 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   web; navegación en cuatro secciones (Resumen, Código, GitHub, Deploys). La
   publicación muestra la última versión subida y sugiere parche/menor/mayor
   respetando el prefijo del tag. Logos oficiales (Simple Icons) y secciones
-  planas para reducir recuadros.
+  planas para reducir recuadros. Feedback: barra de progreso global, estados de
+  carga por sección y notificaciones de error deduplicadas.
 - Sin backend, sin telemetría, sin cuentas propias.

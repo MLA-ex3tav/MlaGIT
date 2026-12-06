@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ProviderIcon } from "@/components/brand-icon";
+import { ErrorState, LoadingState } from "@/components/state";
 import { api, toAppError } from "@/lib/api";
 import type {
   BuildResult,
@@ -91,6 +92,25 @@ export function PublishPanel({ project }: { project: Project }) {
   const tagPrefix = last.data?.version?.startsWith("v") ? "v" : "";
   const releaseTag = `${tagPrefix}${version.trim()}`;
   const canBuild = Boolean(info.data?.buildCommand);
+
+  if (info.isLoading) {
+    return (
+      <section className="rounded-xl bg-muted/20 p-2">
+        <LoadingState />
+      </section>
+    );
+  }
+
+  if (info.isError) {
+    return (
+      <section className="rounded-xl bg-muted/20 p-2">
+        <ErrorState
+          error={info.error}
+          onRetry={() => void info.refetch()}
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-3 rounded-xl bg-muted/20 p-4">

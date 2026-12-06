@@ -55,6 +55,7 @@ export function useRateLimit() {
     queryFn: api.githubRateLimit,
     refetchInterval: 5000,
     staleTime: 0,
+    meta: { silent: true },
   });
 }
 

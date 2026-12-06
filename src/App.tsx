@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import {
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 
 import { AppLayout } from "@/app/layout";
 import { Toaster } from "@/components/ui/sonner";
+import { TopProgressBar } from "@/components/top-progress-bar";
 import { AddProjectDialog } from "@/features/projects/AddProjectDialog";
 import { EmptyState } from "@/features/projects/EmptyState";
 import { ProjectWorkspace } from "@/features/git/ProjectWorkspace";
@@ -14,9 +20,16 @@ import {
 } from "@/features/projects/hooks";
 import { Sidebar } from "@/features/projects/Sidebar";
 import { SettingsPage } from "@/features/settings/SettingsPage";
-import { api } from "@/lib/api";
+import { api, toAppError } from "@/lib/api";
+import { notifyErrorOnce } from "@/lib/notify";
 
 const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (error) => {
+      const parsed = toAppError(error);
+      notifyErrorOnce(parsed.message, `${parsed.code}:${parsed.message}`);
+    },
+  }),
   defaultOptions: {
     queries: { retry: 1, refetchOnWindowFocus: false },
   },
@@ -76,6 +89,7 @@ function Shell() {
 
   return (
     <>
+      <TopProgressBar />
       <AppLayout
         sidebar={
           <Sidebar

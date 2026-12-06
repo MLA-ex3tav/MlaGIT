@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProviderIcon } from "@/components/brand-icon";
+import { ErrorState, LoadingState } from "@/components/state";
 import { api } from "@/lib/api";
 import type { ProviderId, ProviderInfo } from "@/lib/bindings";
 import { providerLabels, providerTokenUrls } from "@/lib/format";
@@ -183,6 +184,14 @@ export function ProviderSettings() {
             {strings.providers.detectedHint}
           </p>
         </div>
+      ) : null}
+
+      {providers.isLoading ? <LoadingState className="p-0" /> : null}
+      {providers.isError ? (
+        <ErrorState
+          error={providers.error}
+          onRetry={() => void providers.refetch()}
+        />
       ) : null}
 
       {supported.map((id) => (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ErrorState, LoadingState } from "@/components/state";
 import type { Project } from "@/lib/bindings";
 import { strings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -39,6 +40,20 @@ export function HistoryTab({ project }: { project: Project }) {
   const commit = log.data?.find((candidate) => candidate.sha === sha) ?? null;
   const file = detail.data?.find((candidate) => candidate.path === path) ?? null;
 
+  if (log.isLoading) {
+    return <LoadingState className="p-6" />;
+  }
+
+  if (log.isError) {
+    return (
+      <ErrorState
+        error={log.error}
+        onRetry={() => void log.refetch()}
+        className="m-6"
+      />
+    );
+  }
+
   if (log.data && log.data.length === 0) {
     return (
       <p className="p-6 text-sm text-muted-foreground">
@@ -74,6 +89,14 @@ export function HistoryTab({ project }: { project: Project }) {
       </aside>
 
       <div className="overflow-auto p-4">
+        {detail.isLoading ? <LoadingState /> : null}
+        {detail.isError ? (
+          <ErrorState
+            error={detail.error}
+            onRetry={() => void detail.refetch()}
+            className="mb-3"
+          />
+        ) : null}
         {commit ? (
           <>
             <header className="mb-4 border-b pb-3">

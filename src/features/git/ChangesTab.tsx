@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 import { DiffView } from "./DiffView";
 import { ConflictEditor } from "./ConflictEditor";
+import { ErrorState, LoadingState } from "@/components/state";
 import { useConflicts, useDiff, useGitAction, useStatus } from "./hooks";
 
 type Selection = { path: string; staged: boolean };
@@ -267,6 +268,10 @@ export function ChangesTab({ project }: { project: Project }) {
 
       <div className="grid flex-1 grid-cols-[280px_1fr] overflow-hidden">
         <aside className="space-y-4 overflow-auto border-r p-3">
+          {statusQuery.isLoading ? (
+            <LoadingState className="p-2" />
+          ) : null}
+
           <div>
             <div className="mb-1 flex items-center justify-between">
               <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -375,7 +380,23 @@ export function ChangesTab({ project }: { project: Project }) {
         </aside>
 
         <div className="overflow-auto p-4">
-          {selection && file ? (
+          {selection && diffQuery.isLoading ? <LoadingState /> : null}
+          {selection && diffQuery.isError ? (
+            <ErrorState
+              error={diffQuery.error}
+              onRetry={() => void diffQuery.refetch()}
+              className="mb-3"
+            />
+          ) : null}
+          {!selection ? (
+            <p className="text-sm text-muted-foreground">
+              {strings.changes.selectFile}
+            </p>
+          ) : null}
+          {selection &&
+          !diffQuery.isLoading &&
+          !diffQuery.isError &&
+          file ? (
             <DiffView
               file={file}
               selectable={!selection.staged}
@@ -389,11 +410,7 @@ export function ChangesTab({ project }: { project: Project }) {
               }
               staging={stageHunks.isPending}
             />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {strings.changes.selectFile}
-            </p>
-          )}
+          ) : null}
 
           <div className="mt-4 rounded-lg border p-3">
             <textarea

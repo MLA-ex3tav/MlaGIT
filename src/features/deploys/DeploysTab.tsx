@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "@/components/brand-icon";
+import { ErrorState, LoadingState } from "@/components/state";
 import type { DeployCard, DeployState, Project } from "@/lib/bindings";
 import { formatDateTime, providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
@@ -166,6 +167,15 @@ export function DeploysTab({ project }: { project: Project }) {
           {strings.deploys.refresh}
         </Button>
       </div>
+
+      {deploys.isLoading ? <LoadingState /> : null}
+      {deploys.isError ? (
+        <ErrorState
+          error={deploys.error}
+          onRetry={() => void deploys.refetch()}
+          className="mb-4"
+        />
+      ) : null}
 
       {deploys.data && deploys.data.length === 0 ? (
         <div className="space-y-1">

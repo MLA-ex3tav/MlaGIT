@@ -70,6 +70,15 @@ Los logos de frameworks y proveedores son los oficiales (Simple Icons vía
 `react-icons`), y la información del proyecto se muestra en secciones planas
 para reducir el número de recuadros.
 
+## Feedback
+
+- **Barra de progreso** fina en la parte superior mientras hay consultas o
+  acciones en curso. El polling de estado y de rate limit no la enciende.
+- Cada sección muestra **Cargando…** y, si algo falla, el error con un botón
+  **Reintentar**.
+- Los errores también aparecen como **notificación** (toast), deduplicada para
+  no repetirse en cada ciclo de polling.
+
 ## Scripts
 
 | Script | Qué hace |

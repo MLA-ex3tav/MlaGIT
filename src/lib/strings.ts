@@ -4,6 +4,8 @@ export const strings = {
     cancel: "Cancelar",
     close: "Cerrar",
     working: "Trabajando…",
+    loading: "Cargando…",
+    retry: "Reintentar",
   },
   sidebar: {
     title: "Proyectos",

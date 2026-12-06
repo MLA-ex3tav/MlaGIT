@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ErrorState, LoadingState } from "@/components/state";
 import type { Project } from "@/lib/bindings";
 import { api } from "@/lib/api";
 import { strings } from "@/lib/strings";
@@ -100,6 +101,15 @@ export function BranchesTab({ project }: { project: Project }) {
           </p>
         ) : null}
       </form>
+
+      {branches.isLoading ? <LoadingState /> : null}
+      {branches.isError ? (
+        <ErrorState
+          error={branches.error}
+          onRetry={() => void branches.refetch()}
+          className="mb-3"
+        />
+      ) : null}
 
       {branches.data && branches.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">

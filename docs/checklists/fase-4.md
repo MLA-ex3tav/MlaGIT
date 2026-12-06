@@ -2,6 +2,11 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
+- [ ] Al cargar o ejecutar una acción aparece una barra fina de progreso arriba.
+- [ ] Las secciones muestran "Cargando…" mientras cargan y un error con
+      "Reintentar" si fallan.
+- [ ] Un error de red genera una notificación sin repetirse en cada polling.
+- [ ] La barra no parpadea con el status cada 3 s.
 - [ ] La cabecera muestra el framework con su **logo oficial** y la pestaña
       GitHub usa el logo de GitHub.
 - [ ] Los botones de despliegue y los ajustes muestran los logos de Vercel,

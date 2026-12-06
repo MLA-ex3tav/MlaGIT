@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { Button } from "@/components/ui/button";
 import { GithubLogo } from "@/components/brand-icon";
+import { ErrorState, LoadingState } from "@/components/state";
 import { useGithubConnection } from "@/features/projects/hooks";
 import type { Project, RateLimit } from "@/lib/bindings";
 import { formatDateTime, repoSegment } from "@/lib/format";
@@ -54,7 +55,17 @@ export function GithubTab({ project }: { project: Project }) {
   }
 
   if (connection.isLoading) {
-    return <p className="p-6 text-sm text-muted-foreground">…</p>;
+    return <LoadingState className="p-6" />;
+  }
+
+  if (connection.isError) {
+    return (
+      <ErrorState
+        error={connection.error}
+        onRetry={() => void connection.refetch()}
+        className="m-6"
+      />
+    );
   }
 
   if (connection.data === null) {
