@@ -47,14 +47,21 @@ npm run tauri build
 
 En la página principal (**Resumen**) de cada proyecto:
 
-- **Proyectos web** (Vercel/Netlify/Cloudflare detectados): solo aparecen los
-  botones de despliegue; no se ofrece compilar porque el proveedor construye en
-  la nube. Vercel relanza el último deployment con el último commit, Netlify
-  lanza un build y Cloudflare abre su panel para el despliegue manual.
-- **Apps de escritorio**: versión editable, **Compilar vX** (ejecuta
-  `npm/pnpm/yarn/bun run build`, `npm run tauri build` o `cargo build --release`
-  y muestra la salida) y **Publicar vX en GitHub**, que crea el tag y la release
-  en la branch actual.
+- **Proyectos web** (Next.js, Nuxt, Astro, SvelteKit, Remix, Gatsby, Vite o
+  proveedor Vercel/Netlify/Cloudflare): solo aparecen los botones de despliegue;
+  no se ofrece compilar porque el proveedor construye en la nube. Vercel
+  relanza el último deployment con el último commit, Netlify lanza un build y
+  Cloudflare abre su panel para el despliegue manual.
+- **Apps de escritorio y móviles** (Tauri, Electron, Capacitor, Expo, React
+  Native, Flutter): versión editable, **Compilar vX** con el comando adecuado
+  (Electron usa `make`/`dist`; Flutter elige el target nativo; Tauri
+  `tauri build`) y **Publicar vX en GitHub**, que crea el tag y la release en la
+  branch actual.
+
+La cabecera muestra el framework detectado y accesos directos para abrir la
+carpeta y el repositorio. La navegación queda en cuatro secciones: **Resumen**,
+**Código** (Cambios, Historial y Branches), **GitHub** y **Deploys**. Cada
+proyecto abre siempre en Resumen.
 
 ## Scripts
 

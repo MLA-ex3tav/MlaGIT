@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 
@@ -17,13 +17,11 @@ import type {
 import { providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
 
+import { usePublishInfo } from "./hooks";
+
 export function PublishPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
-  const info = useQuery({
-    queryKey: ["publish", project.id],
-    queryFn: () => api.publishInfo(project.id),
-    staleTime: 30_000,
-  });
+  const info = usePublishInfo(project.id);
 
   const [version, setVersion] = useState("");
   const [buildResult, setBuildResult] = useState<BuildResult | null>(null);
@@ -85,11 +83,6 @@ export function PublishPanel({ project }: { project: Project }) {
         <h3 className="text-sm font-semibold">
           {isWeb ? strings.publish.deployTitle : strings.publish.title}
         </h3>
-        {info.data?.kind ? (
-          <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
-            {info.data.kind}
-          </span>
-        ) : null}
       </div>
 
       {isWeb ? (

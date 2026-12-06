@@ -85,6 +85,7 @@ export const strings = {
   },
   tabs: {
     overview: "Resumen",
+    code: "Código",
     changes: "Cambios",
     history: "Historial",
     branches: "Branches",

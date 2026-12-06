@@ -2,6 +2,12 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
+- [ ] La cabecera muestra el framework detectado (Tauri, Electron, Capacitor,
+      Next.js, Flutter…) y abre carpeta/repositorio.
+- [ ] Cambiar de proyecto vuelve siempre a Resumen.
+- [ ] Navegación en 4 secciones; Código agrupa Cambios, Historial y Branches.
+- [ ] Un proyecto Capacitor/Electron se detecta como app (no web) y ofrece
+      compilar + release.
 - [ ] En **Resumen** aparece la tarjeta de publicación; en un proyecto web solo
       salen los botones de despliegue y **no** aparece "Compilar".
 - [ ] "Compilar vX" (solo escritorio) ejecuta el build y muestra salida,

@@ -101,6 +101,7 @@ export type BuildInfo = BuildInfo_Serialize | BuildInfo_Deserialize;
 export type BuildInfo_Deserialize = {
 	version?: string | null,
 	kind: string,
+	framework: string,
 	buildCommand?: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
@@ -109,6 +110,7 @@ export type BuildInfo_Deserialize = {
 export type BuildInfo_Serialize = {
 	version: string | null,
 	kind: string,
+	framework: string,
 	buildCommand: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],

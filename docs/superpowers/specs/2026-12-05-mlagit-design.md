@@ -588,5 +588,7 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
 - Polling: 60 s dashboard en foco, 3 min deploys en foco.
 - Publicar (2026-12-06): en la página principal del proyecto. Los proyectos web
   solo muestran despliegue (sin compilar); las apps de escritorio compilan con la
-  versión y publican un release en GitHub.
+  versión y publican un release en GitHub. Detección de frameworks: Tauri,
+  Electron, Capacitor, Expo, React Native, Flutter y los principales frameworks
+  web; navegación en cuatro secciones (Resumen, Código, GitHub, Deploys).
 - Sin backend, sin telemetría, sin cuentas propias.

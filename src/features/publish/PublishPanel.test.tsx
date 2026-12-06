@@ -76,7 +76,8 @@ describe("PublishPanel", () => {
     const user = userEvent.setup();
     vi.mocked(api.publishInfo).mockResolvedValue({
       version: "1.2.3",
-      kind: "node",
+      kind: "vite",
+      framework: "Vite",
       buildCommand: "npm run build",
       isWeb: true,
       webProviders: ["vercel"],
@@ -98,6 +99,7 @@ describe("PublishPanel", () => {
     vi.mocked(api.publishInfo).mockResolvedValue({
       version: "0.2.0",
       kind: "tauri",
+      framework: "Tauri",
       buildCommand: "npm run tauri build",
       isWeb: false,
       webProviders: [],

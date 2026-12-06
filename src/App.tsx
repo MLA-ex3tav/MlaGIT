@@ -90,6 +90,7 @@ function Shell() {
       >
         {selected ? (
           <ProjectWorkspace
+            key={selected.id}
             project={selected}
             onRemoved={() => setSelectedId(null)}
           />

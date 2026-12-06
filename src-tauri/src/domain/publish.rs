@@ -7,6 +7,7 @@ use crate::domain::provider::ProviderId;
 pub struct BuildInfo {
     pub version: Option<String>,
     pub kind: String,
+    pub framework: String,
     pub build_command: Option<String>,
     pub is_web: bool,
     pub web_providers: Vec<ProviderId>,

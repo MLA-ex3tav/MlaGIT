@@ -1,5 +1,5 @@
 import type { Project } from "@/lib/bindings";
-import { compactPath, providerLabels, repoSegment } from "@/lib/format";
+import { providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
@@ -58,12 +58,6 @@ export function ProjectOverview({ project }: { project: Project }) {
         <Info
           label={strings.overview.path}
           value={project.path}
-          mono
-          className="sm:col-span-2"
-        />
-        <Info
-          label="Ubicación"
-          value={repoSegment(project.githubOwner, project.githubRepo) ?? compactPath(project.path)}
           mono
           className="sm:col-span-2"
         />

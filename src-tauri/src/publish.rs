@@ -28,30 +28,82 @@ struct PackageJson {
     dev_dependencies: HashMap<String, String>,
 }
 
+#[derive(Clone, Copy)]
+struct Framework {
+    id: &'static str,
+    label: &'static str,
+}
+
+const FLUTTER: Framework = Framework {
+    id: "flutter",
+    label: "Flutter",
+};
+const TAURI: Framework = Framework {
+    id: "tauri",
+    label: "Tauri",
+};
+const ELECTRON: Framework = Framework {
+    id: "electron",
+    label: "Electron",
+};
+const CAPACITOR: Framework = Framework {
+    id: "capacitor",
+    label: "Capacitor",
+};
+const EXPO: Framework = Framework {
+    id: "expo",
+    label: "Expo",
+};
+const REACT_NATIVE: Framework = Framework {
+    id: "react-native",
+    label: "React Native",
+};
+const NEXT: Framework = Framework {
+    id: "next",
+    label: "Next.js",
+};
+const NUXT: Framework = Framework {
+    id: "nuxt",
+    label: "Nuxt",
+};
+const ASTRO: Framework = Framework {
+    id: "astro",
+    label: "Astro",
+};
+const SVELTEKIT: Framework = Framework {
+    id: "sveltekit",
+    label: "SvelteKit",
+};
+const REMIX: Framework = Framework {
+    id: "remix",
+    label: "Remix",
+};
+const GATSBY: Framework = Framework {
+    id: "gatsby",
+    label: "Gatsby",
+};
+const VITE: Framework = Framework {
+    id: "vite",
+    label: "Vite",
+};
+const NODE: Framework = Framework {
+    id: "node",
+    label: "Node",
+};
+const RUST: Framework = Framework {
+    id: "rust",
+    label: "Rust",
+};
+const UNKNOWN: Framework = Framework {
+    id: "unknown",
+    label: "Desconocido",
+};
+
 pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
     let package = read_package_json(project_path);
     let package_manager = package_manager(project_path);
-    let is_tauri = project_path.join("src-tauri/tauri.conf.json").is_file();
-
-    let build_command = if is_tauri {
-        if package
-            .as_ref()
-            .is_some_and(|package| package.scripts.contains_key("tauri"))
-        {
-            Some(format!("{package_manager} run tauri build"))
-        } else {
-            Some("cargo tauri build".to_string())
-        }
-    } else if package
-        .as_ref()
-        .is_some_and(|package| package.scripts.contains_key("build"))
-    {
-        Some(format!("{package_manager} run build"))
-    } else if project_path.join("Cargo.toml").is_file() {
-        Some("cargo build --release".to_string())
-    } else {
-        None
-    };
+    let framework = detect_framework(project_path, package.as_ref());
+    let build_command = build_command(project_path, framework, package.as_ref(), package_manager);
 
     let web_providers: Vec<ProviderId> = links
         .iter()
@@ -59,10 +111,14 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         .filter(|id| WEB_PROVIDERS.contains(id))
         .collect();
 
-    let framework = package
-        .as_ref()
-        .map(|package| has_web_framework(package))
-        .unwrap_or(false);
+    let native = matches!(
+        framework.id,
+        "tauri" | "electron" | "capacitor" | "expo" | "react-native" | "flutter"
+    );
+    let web_framework = matches!(
+        framework.id,
+        "next" | "nuxt" | "astro" | "sveltekit" | "remix" | "gatsby" | "vite"
+    );
     let web_config = [
         "vercel.json",
         "netlify.toml",
@@ -79,28 +135,186 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
     .iter()
     .any(|file| project_path.join(file).is_file());
 
-    let is_web = !is_tauri && (!web_providers.is_empty() || framework || web_config);
-
-    let kind = if is_tauri {
-        "tauri"
-    } else if package.is_some() {
-        "node"
-    } else if project_path.join("Cargo.toml").is_file() {
-        "rust"
-    } else {
-        "unknown"
-    };
+    let is_web =
+        web_framework || (!native && (!web_providers.is_empty() || web_config));
 
     BuildInfo {
         version: package
             .as_ref()
             .and_then(|package| package.version.clone())
-            .or_else(|| cargo_version(project_path)),
-        kind: kind.to_string(),
+            .or_else(|| cargo_version(project_path))
+            .or_else(|| pubspec_version(project_path)),
+        kind: framework.id.to_string(),
+        framework: framework.label.to_string(),
         build_command,
         is_web,
         web_providers,
     }
+}
+
+fn detect_framework(
+    project_path: &Path,
+    package: Option<&PackageJson>,
+) -> Framework {
+    if has_flutter(project_path) {
+        return FLUTTER;
+    }
+    if project_path.join("src-tauri/tauri.conf.json").is_file() {
+        return TAURI;
+    }
+
+    if let Some(package) = package {
+        if has_dep(package, "electron")
+            || has_dep(package, "electron-builder")
+            || has_dep(package, "@electron-forge/cli")
+            || package.scripts.contains_key("electron")
+        {
+            return ELECTRON;
+        }
+        if has_dep(package, "@capacitor/core") || has_capacitor_config(project_path) {
+            return CAPACITOR;
+        }
+        if has_dep(package, "expo") {
+            return EXPO;
+        }
+        if has_dep(package, "react-native") {
+            return REACT_NATIVE;
+        }
+        if has_dep(package, "next") {
+            return NEXT;
+        }
+        if has_dep(package, "nuxt") {
+            return NUXT;
+        }
+        if has_dep(package, "astro") {
+            return ASTRO;
+        }
+        if has_dep(package, "@sveltejs/kit") {
+            return SVELTEKIT;
+        }
+        if has_dep(package, "@remix-run/dev") || has_dep(package, "remix") {
+            return REMIX;
+        }
+        if has_dep(package, "gatsby") {
+            return GATSBY;
+        }
+        if has_dep(package, "vite") {
+            return VITE;
+        }
+        return NODE;
+    }
+
+    if project_path.join("Cargo.toml").is_file() {
+        RUST
+    } else {
+        UNKNOWN
+    }
+}
+
+fn build_command(
+    project_path: &Path,
+    framework: Framework,
+    package: Option<&PackageJson>,
+    package_manager: &str,
+) -> Option<String> {
+    match framework.id {
+        "tauri" => Some(
+            if package.is_some_and(|package| package.scripts.contains_key("tauri")) {
+                format!("{package_manager} run tauri build")
+            } else {
+                "cargo tauri build".to_string()
+            },
+        ),
+        "flutter" => flutter_build(project_path),
+        "rust" => Some("cargo build --release".to_string()),
+        "electron" => package.and_then(|package| {
+            first_script(package, &["dist", "make", "package", "build"])
+                .map(|script| format!("{package_manager} run {script}"))
+        }),
+        _ => package.and_then(|package| {
+            package
+                .scripts
+                .contains_key("build")
+                .then(|| format!("{package_manager} run build"))
+        }),
+    }
+}
+
+fn first_script(package: &PackageJson, candidates: &[&str]) -> Option<String> {
+    candidates
+        .iter()
+        .find(|script| package.scripts.contains_key(**script))
+        .map(|script| (*script).to_string())
+}
+
+fn flutter_build(project_path: &Path) -> Option<String> {
+    let targets: &[&str] = if cfg!(windows) {
+        &["windows", "android", "web"]
+    } else if cfg!(target_os = "macos") {
+        &["macos", "ios", "android", "web"]
+    } else {
+        &["linux", "android", "web"]
+    };
+    let target = targets
+        .iter()
+        .find(|dir| project_path.join(dir).is_dir())?;
+    Some(format!("flutter build {target} --release"))
+}
+
+fn read_package_json(project_path: &Path) -> Option<PackageJson> {
+    let raw = std::fs::read_to_string(project_path.join("package.json")).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn package_manager(project_path: &Path) -> &'static str {
+    if project_path.join("pnpm-lock.yaml").is_file() {
+        "pnpm"
+    } else if project_path.join("yarn.lock").is_file() {
+        "yarn"
+    } else if project_path.join("bun.lockb").is_file()
+        || project_path.join("bun.lock").is_file()
+    {
+        "bun"
+    } else {
+        "npm"
+    }
+}
+
+fn has_dep(package: &PackageJson, name: &str) -> bool {
+    package.dependencies.contains_key(name) || package.dev_dependencies.contains_key(name)
+}
+
+fn has_flutter(project_path: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(project_path.join("pubspec.yaml")) else {
+        return false;
+    };
+    raw.contains("sdk: flutter") || raw.lines().any(|line| line.trim() == "flutter:")
+}
+
+fn has_capacitor_config(project_path: &Path) -> bool {
+    ["capacitor.config.ts", "capacitor.config.js", "capacitor.config.json"]
+        .iter()
+        .any(|file| project_path.join(file).is_file())
+}
+
+fn cargo_version(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("Cargo.toml")).ok()?;
+    let value: toml::Value = toml::from_str(&raw).ok()?;
+    value
+        .get("package")
+        .and_then(|package| package.get("version"))
+        .and_then(|version| version.as_str())
+        .map(str::to_string)
+}
+
+fn pubspec_version(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("pubspec.yaml")).ok()?;
+    raw.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("version:")
+            .map(|value| value.trim().split('+').next().unwrap_or("").to_string())
+            .filter(|value| !value.is_empty())
+    })
 }
 
 pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {
@@ -169,51 +383,6 @@ pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {
     })
 }
 
-fn read_package_json(project_path: &Path) -> Option<PackageJson> {
-    let raw = std::fs::read_to_string(project_path.join("package.json")).ok()?;
-    serde_json::from_str(&raw).ok()
-}
-
-fn package_manager(project_path: &Path) -> &'static str {
-    if project_path.join("pnpm-lock.yaml").is_file() {
-        "pnpm"
-    } else if project_path.join("yarn.lock").is_file() {
-        "yarn"
-    } else if project_path.join("bun.lockb").is_file()
-        || project_path.join("bun.lock").is_file()
-    {
-        "bun"
-    } else {
-        "npm"
-    }
-}
-
-fn has_web_framework(package: &PackageJson) -> bool {
-    const FRAMEWORKS: [&str; 8] = [
-        "next",
-        "nuxt",
-        "astro",
-        "@sveltejs/kit",
-        "react-scripts",
-        "gatsby",
-        "@remix-run/dev",
-        "vite",
-    ];
-    FRAMEWORKS.iter().any(|name| {
-        package.dependencies.contains_key(*name) || package.dev_dependencies.contains_key(*name)
-    })
-}
-
-fn cargo_version(project_path: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(project_path.join("Cargo.toml")).ok()?;
-    let value: toml::Value = toml::from_str(&raw).ok()?;
-    value
-        .get("package")
-        .and_then(|package| package.get("version"))
-        .and_then(|version| version.as_str())
-        .map(str::to_string)
-}
-
 fn read_tail(path: &Path) -> String {
     let Ok(bytes) = std::fs::read(path) else {
         return String::new();
@@ -234,12 +403,18 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn package_with(deps: &str, dev_deps: &str, scripts: &str) -> String {
+        format!(
+            r#"{{"version":"1.2.3","scripts":{{{scripts}}},"dependencies":{{{deps}}},"devDependencies":{{{dev_deps}}}}}"#
+        )
+    }
+
     #[test]
-    fn detects_node_build_and_web_framework() {
+    fn detects_vite_build_and_web_framework() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("package.json"),
-            r#"{"version":"1.2.3","scripts":{"build":"vite build"},"devDependencies":{"vite":"1"}}"#,
+            package_with("", r#""vite":"1""#, r#""build":"vite build""#),
         )
         .unwrap();
 
@@ -247,15 +422,20 @@ mod tests {
         assert_eq!(info.version.as_deref(), Some("1.2.3"));
         assert_eq!(info.build_command.as_deref(), Some("npm run build"));
         assert!(info.is_web);
-        assert_eq!(info.kind, "node");
+        assert_eq!(info.kind, "vite");
+        assert_eq!(info.framework, "Vite");
     }
 
     #[test]
-    fn tauri_projects_are_desktop_even_with_vite() {
+    fn tauri_projects_are_desktop() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("package.json"),
-            r#"{"version":"0.1.0","scripts":{"tauri":"tauri","build":"vite build"},"devDependencies":{"vite":"1"}}"#,
+            package_with(
+                "",
+                r#""vite":"1""#,
+                r#""tauri":"tauri","build":"vite build""#,
+            ),
         )
         .unwrap();
         fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
@@ -263,11 +443,108 @@ mod tests {
 
         let info = detect(dir.path(), &[ProviderId::Vercel]);
         assert_eq!(info.kind, "tauri");
+        assert_eq!(info.framework, "Tauri");
         assert!(!info.is_web);
         assert_eq!(
             info.build_command.as_deref(),
             Some("npm run tauri build")
         );
+    }
+
+    #[test]
+    fn detects_electron_and_uses_the_packaging_script() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            package_with(
+                "",
+                r#""electron":"1","vite":"1""#,
+                r#""make":"electron-forge make","build":"vite build""#,
+            ),
+        )
+        .unwrap();
+
+        let info = detect(dir.path(), &[]);
+        assert_eq!(info.kind, "electron");
+        assert_eq!(info.framework, "Electron");
+        assert!(!info.is_web);
+        assert_eq!(info.build_command.as_deref(), Some("npm run make"));
+    }
+
+    #[test]
+    fn detects_capacitor() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            package_with(
+                r#""@capacitor/core":"1""#,
+                r#""vite":"1""#,
+                r#""build":"vite build""#,
+            ),
+        )
+        .unwrap();
+
+        let info = detect(dir.path(), &[]);
+        assert_eq!(info.kind, "capacitor");
+        assert_eq!(info.framework, "Capacitor");
+        assert!(!info.is_web);
+    }
+
+    #[test]
+    fn detects_expo_and_react_native() {
+        let expo_dir = tempfile::tempdir().unwrap();
+        fs::write(
+            expo_dir.path().join("package.json"),
+            package_with(r#""expo":"1""#, "", ""),
+        )
+        .unwrap();
+        let expo = detect(expo_dir.path(), &[]);
+        assert_eq!(expo.kind, "expo");
+        assert!(!expo.is_web);
+
+        let rn_dir = tempfile::tempdir().unwrap();
+        fs::write(
+            rn_dir.path().join("package.json"),
+            package_with(r#""react-native":"1""#, "", ""),
+        )
+        .unwrap();
+        let rn = detect(rn_dir.path(), &[]);
+        assert_eq!(rn.kind, "react-native");
+    }
+
+    #[test]
+    fn detects_next_as_web() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            package_with(r#""next":"1""#, "", r#""build":"next build""#),
+        )
+        .unwrap();
+
+        let info = detect(dir.path(), &[]);
+        assert_eq!(info.framework, "Next.js");
+        assert!(info.is_web);
+    }
+
+    #[test]
+    fn detects_flutter_and_picks_a_native_target() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("pubspec.yaml"),
+            "name: demo\nversion: 2.0.0+4\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        )
+        .unwrap();
+        fs::create_dir(dir.path().join("android")).unwrap();
+
+        let info = detect(dir.path(), &[]);
+        assert_eq!(info.kind, "flutter");
+        assert_eq!(info.framework, "Flutter");
+        assert_eq!(info.version.as_deref(), Some("2.0.0"));
+        assert!(!info.is_web);
+        assert!(info
+            .build_command
+            .as_deref()
+            .is_some_and(|command| command.starts_with("flutter build ")));
     }
 
     #[test]
@@ -282,6 +559,7 @@ mod tests {
         let info = detect(dir.path(), &[]);
         assert_eq!(info.version.as_deref(), Some("0.4.0"));
         assert_eq!(info.build_command.as_deref(), Some("cargo build --release"));
+        assert_eq!(info.framework, "Rust");
         assert!(!info.is_web);
     }
 

@@ -66,10 +66,13 @@ export function Sidebar({
                 onClick={() => onSelect(project.id)}
                 aria-current={active ? "true" : undefined}
                 className={cn(
-                  "rounded-md px-3 py-2 text-left transition-colors hover:bg-sidebar-accent",
+                  "relative rounded-md px-3 py-2 text-left transition-colors hover:bg-sidebar-accent",
                   active && "bg-sidebar-accent text-sidebar-accent-foreground",
                 )}
               >
+                {active ? (
+                  <span className="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-full bg-primary" />
+                ) : null}
                 <span className="block truncate text-sm font-medium">
                   {project.name}
                 </span>
