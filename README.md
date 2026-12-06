@@ -79,6 +79,15 @@ para reducir el número de recuadros.
 - Los errores también aparecen como **notificación** (toast), deduplicada para
   no repetirse en cada ciclo de polling.
 
+### Firma de actualizaciones (Tauri)
+
+Si el proyecto tiene `bundle.createUpdaterArtifacts`, la app pide la clave privada
+de Tauri (`TAURI_SIGNING_PRIVATE_KEY`) antes de compilar. Se guarda en el
+keychain (nunca en la base de datos ni en el frontend) y solo se inyecta al
+proceso de build, junto con su contraseña si la tiene. También se detecta la
+variable de entorno si ya está definida; sin clave, **Compilar** queda
+deshabilitado.
+
 ## Scripts
 
 | Script | Qué hace |
@@ -132,6 +141,11 @@ para reducir el número de recuadros.
 - **La ventana abre pero se ve en blanco en desarrollo**: pulsa `Ctrl+Shift+I`
   y revisa la consola de DevTools; el CSP estricto solo se aplica al build de
   producción.
+- **`A public key has been found, but no private key`**: el proyecto Tauri firma
+  actualizaciones (`createUpdaterArtifacts`). Pega la clave privada en
+  **Publicar → Firma de actualizaciones** o define `TAURI_SIGNING_PRIVATE_KEY`
+  antes de abrir MlaGIT. Si no conservas la clave, genera otra con
+  `npm run tauri signer generate` y actualiza la `pubkey` del proyecto.
 
 ## Documentación
 

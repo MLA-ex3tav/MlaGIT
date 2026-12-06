@@ -245,5 +245,16 @@ export const strings = {
     patch: "Parche",
     minor: "Menor",
     major: "Mayor",
+    signingTitle: "Firma de actualizaciones",
+    signingRequired:
+      "Este proyecto genera artefactos firmados. Pega la clave privada de Tauri (TAURI_SIGNING_PRIVATE_KEY); se guarda en el keychain.",
+    signingHint:
+      "Si no la tienes, genera una con `npm run tauri signer generate` y actualiza la pubkey del proyecto.",
+    signingConfigured: "Clave de firma configurada en el keychain.",
+    signingKeyPlaceholder: "Clave privada (minisign / base64)",
+    signingPasswordPlaceholder: "Contraseña de la clave (opcional)",
+    saveSigning: "Guardar clave",
+    removeSigning: "Quitar clave",
+    signingSaved: "Clave de firma guardada.",
   },
 } as const;

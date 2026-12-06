@@ -198,6 +198,14 @@ export const api = {
     commands.publishRelease(projectId, version),
   publishLastVersion: (projectId: string): Promise<LastVersion> =>
     commands.publishLastVersion(projectId),
+  publishSetSigning: (
+    projectId: string,
+    key: string,
+    password?: string,
+  ): Promise<null> =>
+    commands.publishSetSigning(projectId, key, password ?? null),
+  publishClearSigning: (projectId: string): Promise<null> =>
+    commands.publishClearSigning(projectId),
 
   githubDetectCli: (): Promise<DetectedGithubToken | null> =>
     commands.githubDetectCli(),

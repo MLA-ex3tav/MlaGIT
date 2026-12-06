@@ -33,6 +33,8 @@ export function PublishPanel({ project }: { project: Project }) {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [deployResult, setDeployResult] =
     useState<ProviderDeployResult | null>(null);
+  const [signingKey, setSigningKey] = useState("");
+  const [signingPassword, setSigningPassword] = useState("");
 
   useEffect(() => {
     if (initialized.current || !info.isFetched || !last.isFetched) return;
@@ -69,8 +71,7 @@ export function PublishPanel({ project }: { project: Project }) {
     onError: (error) => toast.error(toAppError(error).message),
   });
 
-  const deploy = useMutation({
-    mutationFn: (providerId: ProviderId) =>
+  const deploy = useMutation({    mutationFn: (providerId: ProviderId) =>
       api.providersDeploy(project.id, providerId),
     onSuccess: (result) => {
       setDeployResult(result);
@@ -87,11 +88,44 @@ export function PublishPanel({ project }: { project: Project }) {
     onError: (error) => toast.error(toAppError(error).message),
   });
 
+  const saveSigning = useMutation({
+    mutationFn: () =>
+      api.publishSetSigning(
+        project.id,
+        signingKey,
+        signingPassword || undefined,
+      ),
+    onSuccess: () => {
+      toast.success(strings.publish.signingSaved);
+      setSigningKey("");
+      setSigningPassword("");
+      void queryClient.invalidateQueries({
+        queryKey: ["publish", project.id],
+      });
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  const clearSigning = useMutation({
+    mutationFn: () => api.publishClearSigning(project.id),
+    onSuccess: () => {
+      setSigningKey("");
+      setSigningPassword("");
+      void queryClient.invalidateQueries({
+        queryKey: ["publish", project.id],
+      });
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
   const isWeb = info.data?.isWeb ?? false;
   const versionLabel = version.trim() ? ` v${version.trim()}` : "";
   const tagPrefix = last.data?.version?.startsWith("v") ? "v" : "";
   const releaseTag = `${tagPrefix}${version.trim()}`;
   const canBuild = Boolean(info.data?.buildCommand);
+  const needsSigningKey = Boolean(
+    info.data?.requiresSigning && !info.data?.signingConfigured,
+  );
 
   if (info.isLoading) {
     return (
@@ -213,6 +247,69 @@ export function PublishPanel({ project }: { project: Project }) {
             </div>
           ) : null}
 
+          {info.data?.requiresSigning ? (
+            <div className="space-y-2 rounded-md bg-muted/30 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium">
+                  {strings.publish.signingTitle}
+                </p>
+                {info.data.signingConfigured ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => clearSigning.mutate()}
+                    disabled={clearSigning.isPending}
+                  >
+                    {strings.publish.removeSigning}
+                  </Button>
+                ) : null}
+              </div>
+
+              {info.data.signingConfigured ? (
+                <p className="text-xs text-muted-foreground">
+                  {strings.publish.signingConfigured}
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {strings.publish.signingRequired}
+                  </p>
+                  <textarea
+                    className="min-h-16 w-full resize-y rounded-md border bg-background p-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    placeholder={strings.publish.signingKeyPlaceholder}
+                    aria-label={strings.publish.signingKeyPlaceholder}
+                    value={signingKey}
+                    onChange={(event) => setSigningKey(event.target.value)}
+                    spellCheck={false}
+                  />
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    placeholder={strings.publish.signingPasswordPlaceholder}
+                    value={signingPassword}
+                    onChange={(event) =>
+                      setSigningPassword(event.target.value)
+                    }
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {strings.publish.signingHint}
+                  </p>
+                  <div className="flex justify-end">
+                    <Button
+                      size="xs"
+                      onClick={() => saveSigning.mutate()}
+                      disabled={saveSigning.isPending || !signingKey.trim()}
+                    >
+                      {saveSigning.isPending
+                        ? strings.common.working
+                        : strings.publish.saveSigning}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="publish-version">
@@ -229,7 +326,7 @@ export function PublishPanel({ project }: { project: Project }) {
             <Button
               variant="outline"
               onClick={() => build.mutate()}
-              disabled={build.isPending || !canBuild}
+              disabled={build.isPending || !canBuild || needsSigningKey}
             >
               {build.isPending
                 ? strings.publish.building

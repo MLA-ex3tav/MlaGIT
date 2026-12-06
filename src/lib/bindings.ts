@@ -58,6 +58,8 @@ export const commands = {
 	publishBuild: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize>("publish_release", { projectId, version }, options),
 	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
+	publishSetSigning: (projectId: string, key: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_set_signing", { projectId, key, password }, options),
+	publishClearSigning: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_clear_signing", { projectId }, options),
 };
 
 /* Types */
@@ -106,6 +108,8 @@ export type BuildInfo_Deserialize = {
 	buildCommand?: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
+	requiresSigning: boolean,
+	signingConfigured: boolean,
 };
 
 export type BuildInfo_Serialize = {
@@ -115,6 +119,8 @@ export type BuildInfo_Serialize = {
 	buildCommand: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
+	requiresSigning: boolean,
+	signingConfigured: boolean,
 };
 
 export type BuildResult = BuildResult_Serialize | BuildResult_Deserialize;

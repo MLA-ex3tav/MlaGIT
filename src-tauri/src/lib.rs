@@ -88,6 +88,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_build,
             commands::publish::publish_release,
             commands::publish::publish_last_version,
+            commands::publish::publish_set_signing,
+            commands::publish::publish_clear_signing,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()

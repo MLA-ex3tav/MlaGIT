@@ -20,6 +20,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       publishBuild: vi.fn(),
       publishRelease: vi.fn(),
       publishLastVersion: vi.fn(),
+      publishSetSigning: vi.fn(),
+      publishClearSigning: vi.fn(),
       providersDeploy: vi.fn(),
     },
   };
@@ -54,6 +56,8 @@ describe("PublishPanel", () => {
       source: null,
       url: null,
     });
+    vi.mocked(api.publishSetSigning).mockResolvedValue(null);
+    vi.mocked(api.publishClearSigning).mockResolvedValue(null);
     vi.mocked(api.providersDeploy).mockResolvedValue({
       provider: "vercel",
       triggered: true,
@@ -86,6 +90,8 @@ describe("PublishPanel", () => {
       framework: "Vite",
       buildCommand: "npm run build",
       isWeb: true,
+      requiresSigning: false,
+      signingConfigured: false,
       webProviders: ["vercel"],
     });
 
@@ -108,6 +114,8 @@ describe("PublishPanel", () => {
       framework: "Tauri",
       buildCommand: "npm run tauri build",
       isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
       webProviders: [],
     });
 
@@ -126,8 +134,7 @@ describe("PublishPanel", () => {
     expect(api.publishRelease).toHaveBeenCalledWith("p1", "0.2.0");
   });
 
-  it("muestra la última versión y sugiere el siguiente parche/menor/mayor", async () => {
-    const user = userEvent.setup();
+  it("muestra la última versión y sugiere el siguiente parche/menor/mayor", async () => {    const user = userEvent.setup();
     vi.mocked(api.publishLastVersion).mockResolvedValue({
       version: "v1.0.3",
       source: "GitHub",
@@ -139,6 +146,8 @@ describe("PublishPanel", () => {
       framework: "Tauri",
       buildCommand: "npm run tauri build",
       isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
       webProviders: [],
     });
 
@@ -149,5 +158,40 @@ describe("PublishPanel", () => {
 
     await user.click(screen.getByRole("button", { name: /menor 1\.1\.0/i }));
     expect(screen.getByDisplayValue("1.1.0")).toBeInTheDocument();
+  });
+
+  it("pide la clave de firma para builds de Tauri con updater", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "0.2.0",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      webProviders: [],
+      requiresSigning: true,
+      signingConfigured: false,
+    });
+
+    renderPanel();
+
+    expect(
+      await screen.findByText(/firma de actualizaciones/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /compilar v0\.2\.0/i }),
+    ).toBeDisabled();
+
+    await user.type(
+      screen.getByPlaceholderText(/clave privada/i),
+      "clave-secreta",
+    );
+    await user.click(screen.getByRole("button", { name: /guardar clave/i }));
+
+    expect(api.publishSetSigning).toHaveBeenCalledWith(
+      "p1",
+      "clave-secreta",
+      undefined,
+    );
   });
 });

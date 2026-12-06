@@ -149,6 +149,22 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         build_command,
         is_web,
         web_providers,
+        requires_signing: tauri_requires_signing(project_path),
+        signing_configured: false,
+    }
+}
+
+fn tauri_requires_signing(project_path: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    match value.pointer("/bundle/createUpdaterArtifacts") {
+        Some(serde_json::Value::Bool(enabled)) => *enabled,
+        Some(serde_json::Value::String(_)) => true,
+        _ => false,
     }
 }
 
@@ -317,7 +333,11 @@ fn pubspec_version(project_path: &Path) -> Option<String> {
     })
 }
 
-pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {    let log_path = std::env::temp_dir().join(format!(
+pub fn run(
+    project_path: &Path,
+    command: &str,
+    env: &[(String, String)],
+) -> AppResult<BuildResult> {    let log_path = std::env::temp_dir().join(format!(
         "mlagit-build-{}.log",
         uuid::Uuid::new_v4()
     ));
@@ -337,7 +357,8 @@ pub fn run(project_path: &Path, command: &str) -> AppResult<BuildResult> {    le
         .current_dir(project_path)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr));
+        .stderr(Stdio::from(stderr))
+        .envs(env.iter().map(|(key, value)| (key.as_str(), value.as_str())));
 
     let started = Instant::now();
     let mut child = process.spawn().map_err(|err| {
@@ -612,10 +633,43 @@ mod tests {
     #[test]
     fn runs_a_build_command_and_captures_output() {
         let dir = tempfile::tempdir().unwrap();
-        let result = run(dir.path(), "echo hola-mlagit").unwrap();
+        let result = run(dir.path(), "echo hola-mlagit", &[]).unwrap();
         assert!(result.success);
         assert!(result.output.contains("hola-mlagit"));
         assert_eq!(result.exit_code, Some(0));
+    }
+
+    #[test]
+    fn passes_environment_variables_to_the_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let command = if cfg!(windows) {
+            "echo %MLAGIT_TEST%"
+        } else {
+            "echo $MLAGIT_TEST"
+        };
+        let result = run(
+            dir.path(),
+            command,
+            &[("MLAGIT_TEST".to_string(), "firma-ok".to_string())],
+        )
+        .unwrap();
+        assert!(result.success);
+        assert!(result.output.contains("firma-ok"));
+    }
+
+    #[test]
+    fn tauri_signing_is_required_when_updater_artifacts_are_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
+        fs::write(
+            dir.path().join("src-tauri/tauri.conf.json"),
+            r#"{"bundle":{"createUpdaterArtifacts":true}}"#,
+        )
+        .unwrap();
+
+        let info = detect(dir.path(), &[]);
+        assert!(info.requires_signing);
+        assert!(!info.signing_configured);
     }
 
     #[test]
