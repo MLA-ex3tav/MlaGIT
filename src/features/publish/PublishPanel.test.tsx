@@ -140,7 +140,7 @@ describe("PublishPanel", () => {
     await user.click(
       await screen.findByRole("button", { name: /compilar v0\.2\.0/i }),
     );
-    expect(api.publishBuild).toHaveBeenCalledWith("p1");
+    expect(api.publishBuild).toHaveBeenCalledWith("p1", "0.2.0");
     expect(
       screen.getByText(/app_0\.2\.0_x64\.msi/i),
     ).toBeInTheDocument();
@@ -213,6 +213,7 @@ describe("PublishPanel", () => {
       screen.getByRole("button", { name: /compilar v0\.2\.0/i }),
     ).not.toBeDisabled();
 
+    await user.click(screen.getByText(/firma de actualizaciones/i));
     await user.type(
       screen.getByPlaceholderText(/clave privada/i),
       "clave-secreta",

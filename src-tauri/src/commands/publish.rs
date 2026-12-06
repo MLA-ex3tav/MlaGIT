@@ -82,8 +82,35 @@ pub async fn publish_last_version(
 pub async fn publish_build(
     state: State<'_, AppState>,
     project_id: String,
+    version: Option<String>,
 ) -> AppResult<BuildResult> {
-    let (path, info) = build_info(&state, &project_id)?;
+    let (path, mut info) = build_info(&state, &project_id)?;
+
+    let requested = version
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let mut version_note = None;
+    if let Some(requested) = requested {
+        if !publish::valid_version(requested) {
+            return Err(AppError::new(
+                ErrorCode::Config,
+                "versión inválida: usa solo letras, números, punto, guion o +",
+            ));
+        }
+        let target = requested.trim_start_matches('v');
+        if info.version.as_deref() != Some(target) {
+            let changed = publish::set_project_version(Path::new(&path), target)?;
+            if !changed.is_empty() {
+                version_note = Some(format!(
+                    "[versión] actualizada a {target} en {}",
+                    changed.join(", ")
+                ));
+            }
+            info.version = Some(target.to_string());
+        }
+    }
+
     let mut command = info.build_command.ok_or_else(|| {
         AppError::new(
             ErrorCode::Config,
@@ -139,6 +166,9 @@ pub async fn publish_build(
     }
 
     let mut result = result?;
+    if let Some(note) = version_note {
+        result.output = format!("{note}\n{}", result.output);
+    }
     if result.success {
         let assets = publish::release_assets(
             &project_path,

@@ -15,7 +15,7 @@ export const strings = {
   },
   empty: {
     title: "Tu código, en un solo lugar.",
-    body: "Añade una carpeta local o clona un repositorio. MlaGIT trabaja sobre tus archivos reales: commits, branches, releases y deploys, sin salir del escritorio.",
+    body: "Añade una carpeta local o clona un repositorio.",
     action: "Añadir proyecto",
   },
   add: {
@@ -36,12 +36,13 @@ export const strings = {
     submitClone: "Clonar y añadir",
   },
   overview: {
+    details: "Detalles del proyecto",
     remote: "Remoto",
     branch: "Branch",
     path: "Ruta",
-    providers: "Proveedores detectados",
-    noProviders: "No se detectó ningún proveedor de deploy.",
-    pending: "Detectado, pendiente de vincular",
+    providers: "Proveedores",
+    noProviders: "Sin proveedores detectados.",
+    pending: "Pendiente de vincular",
     remove: "Quitar de MlaGIT",
     removeConfirm:
       "¿Quitar este proyecto de MlaGIT? No se borrará ningún archivo del disco.",
@@ -52,6 +53,7 @@ export const strings = {
     description: "Cuentas y credenciales. Los tokens se guardan en el keychain del sistema.",
     github: "GitHub",
     tokenLabel: "Token personal (PAT)",
+    changeToken: "Cambiar token",
     tokenHelp:
       "Permisos mínimos: Contents, Pull requests y Actions. Nunca se guarda en la base de datos.",
     tokenPlaceholder: "ghp_… o github_pat_…",
@@ -217,6 +219,9 @@ export const strings = {
   },
   publish: {
     title: "Compilar y publicar",
+    details: "Detalles técnicos",
+    signingReady: "Configurada",
+    signingPending: "Sin clave",
     version: "Versión",
     command: "Comando detectado",
     noCommand: "No se detectó un comando de compilación para este proyecto.",
@@ -246,7 +251,7 @@ export const strings = {
     patch: "Parche",
     minor: "Menor",
     major: "Mayor",
-    signingTitle: "Firma de actualizaciones (opcional)",
+    signingTitle: "Firma de actualizaciones",
     signingRequired:
       "Sin clave, el build se genera sin .sig ni latest.json (los instaladores MSI/EXE se crean igual). Si tienes la clave privada de Tauri, pégala aquí para que el release incluya la firma y el manifiesto del actualizador.",
     signingHint:
@@ -277,6 +282,6 @@ export const strings = {
     savedTo: "Guardado en",
     openFolder: "Abrir carpeta",
     versionMismatch:
-      "El proyecto está en v{project}. Si publicas v{publish}, actualiza la versión del proyecto y vuelve a compilar para que los instaladores coincidan.",
+      "El proyecto está en v{project}. Al compilar se actualizará la versión del proyecto a v{publish} (package.json, tauri.conf.json, Cargo.toml, Gradle o pubspec). Haz commit de ese cambio antes de publicar.",
   },
 } as const;

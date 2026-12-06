@@ -79,6 +79,13 @@ instalable). Los APK se buscan en
 `android/app/build/outputs/apk/{release,debug}` y
 `build/app/outputs/flutter-apk`.
 
+**Compilar vX actualiza la versión del proyecto** antes de ejecutar el build:
+`package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+`android/app/build.gradle` (`versionName`/`versionCode`) y `pubspec.yaml` según
+el framework. Así los instaladores y el APK salen con `X`. Ese cambio queda en
+el working tree: haz **commit y push antes de publicar** para que el tag apunte a
+la versión correcta.
+
 La cabecera muestra el framework detectado (con su logo oficial) y accesos
 directos para abrir la carpeta y el repositorio. Debajo, **Última publicada**
 indica la release más reciente (GitHub o tag local) y **Última compilada** la
@@ -90,8 +97,9 @@ Historial y Branches), **GitHub** y **Deploys**. Cada proyecto abre siempre en
 Resumen.
 
 Los logos de frameworks y proveedores son los oficiales (Simple Icons vía
-`react-icons`), y la información del proyecto se muestra en secciones planas
-para reducir el número de recuadros.
+`react-icons`). La interfaz es deliberadamente plana: la acción principal queda
+a la vista y la información secundaria (ficha del proyecto, firma, comando de
+build) vive en desplegables para no saturar la pantalla.
 
 ## Feedback
 
@@ -143,6 +151,9 @@ archivos del release, `build.log` y `manifest.json`. La carpeta se añade sola a
 - `src/` — React 19 + TypeScript + Tailwind 4 + shadcn/ui (estilo base-nova).
   Solo consume comandos tipados generados por `tauri-specta` en
   `src/lib/bindings.ts`; nunca ve tokens.
+- `src/index.css` — sistema visual: superficies grafito/verde, acento latón,
+  Newsreader para títulos, Geist para interfaz y Geist Mono para datos.
+  El pie de la barra lateral alterna entre tema oscuro (por defecto) y claro.
 - `src-tauri/src/commands/` — superficie IPC: proyectos, GitHub y Git.
 - `src-tauri/src/domain/` — tipos y `AppError` con códigos estables.
 - `src-tauri/src/db/` — SQLite (WAL), migraciones y queries.

@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use regex::Regex;
 use serde::Deserialize;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
@@ -1013,6 +1014,124 @@ pub fn archive_artifacts(
     Ok(directory)
 }
 
+pub fn valid_version(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty()
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
+/// Writes `version` into the project manifests before a build. Returns the
+/// files that changed (relative to the project).
+pub fn set_project_version(project_path: &Path, version: &str) -> AppResult<Vec<String>> {
+    let version = version.trim().trim_start_matches('v');
+    if !valid_version(version) {
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "versión inválida: usa solo letras, números, punto, guion o +",
+        ));
+    }
+    let base = version.split('+').next().unwrap_or(version);
+    let mut changed = Vec::new();
+
+    for file in ["package.json", "src-tauri/tauri.conf.json"] {
+        let path = project_path.join(file);
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Some(updated) = replace_json_version(&raw, base) {
+            if updated != raw {
+                std::fs::write(&path, updated)?;
+                changed.push(file.to_string());
+            }
+        }
+    }
+
+    let cargo = project_path.join("src-tauri/Cargo.toml");
+    if let Ok(raw) = std::fs::read_to_string(&cargo) {
+        let pattern = Regex::new(r#"(?m)^(version\s*=\s*")[^"]*(")"#).expect("cargo regex");
+        let updated = pattern
+            .replacen(&raw, 1, format!("${{1}}{base}${{2}}"))
+            .to_string();
+        if updated != raw {
+            std::fs::write(&cargo, updated)?;
+            changed.push("src-tauri/Cargo.toml".to_string());
+        }
+    }
+
+    for file in ["android/app/build.gradle", "android/app/build.gradle.kts"] {
+        let path = project_path.join(file);
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let updated = bump_android_version(&raw, base);
+        if updated != raw {
+            std::fs::write(&path, updated)?;
+            changed.push(file.to_string());
+        }
+    }
+
+    let pubspec = project_path.join("pubspec.yaml");
+    if let Ok(raw) = std::fs::read_to_string(&pubspec) {
+        let pattern = Regex::new(r"(?m)^version:\s*\S+").expect("pubspec regex");
+        let value = if version.contains('+') {
+            version.to_string()
+        } else {
+            format!("{base}+{}", numeric_code(base))
+        };
+        let updated = pattern
+            .replacen(&raw, 1, format!("version: {value}"))
+            .to_string();
+        if updated != raw {
+            std::fs::write(&pubspec, updated)?;
+            changed.push("pubspec.yaml".to_string());
+        }
+    }
+
+    Ok(changed)
+}
+
+fn replace_json_version(raw: &str, version: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let pattern =
+        Regex::new(r#"(?m)^(\s*"version"\s*:\s*")[^"]*(")"#).expect("json version regex");
+
+    if value.get("version").is_some() {
+        return Some(
+            pattern
+                .replacen(raw, 1, format!("${{1}}{version}${{2}}"))
+                .to_string(),
+        );
+    }
+
+    let index = raw.find('{')? + 1;
+    let mut updated = String::with_capacity(raw.len() + version.len() + 16);
+    updated.push_str(&raw[..index]);
+    updated.push_str(&format!("\n  \"version\": \"{version}\","));
+    updated.push_str(&raw[index..]);
+    Some(updated)
+}
+
+fn bump_android_version(raw: &str, version: &str) -> String {
+    let name = Regex::new(r#"versionName(\s*=\s*|\s+)"[^"]*""#).expect("versionName regex");
+    let updated = name
+        .replacen(raw, 1, format!("versionName${{1}}\"{version}\""))
+        .to_string();
+    let code = Regex::new(r"versionCode(\s*=\s*|\s+)\d+").expect("versionCode regex");
+    code.replacen(&updated, 1, format!("versionCode${{1}}{}", numeric_code(version)))
+        .to_string()
+}
+
+fn numeric_code(version: &str) -> u32 {
+    let core = version.split(['-', '+']).next().unwrap_or(version);
+    let mut parts = core.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+    let major = parts.next().unwrap_or(0);
+    let minor = parts.next().unwrap_or(0);
+    let patch = parts.next().unwrap_or(0);
+    major * 10_000 + minor * 100 + patch
+}
+
 fn sanitize_version(version: Option<&str>) -> String {
     let raw = version.unwrap_or("sin-version").trim();
     let cleaned: String = raw
@@ -1675,6 +1794,68 @@ mod tests {
 
         std::fs::write(&config, "{\"productName\":\"Demo\"}").unwrap();
         assert!(write_public_key(dir.path(), "NEW").is_err());
+    }
+
+    #[test]
+    fn bumps_the_project_version_in_every_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            "{\n  \"name\": \"demo\",\n  \"version\": \"1.0.3\"\n}\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
+        std::fs::write(
+            dir.path().join("src-tauri/tauri.conf.json"),
+            "{\n  \"productName\": \"Demo\",\n  \"version\": \"1.0.3\"\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("src-tauri/Cargo.toml"),
+            "[package]\nname = \"tauri-app\"\nversion = \"1.0.3\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("android/app")).unwrap();
+        std::fs::write(
+            dir.path().join("android/app/build.gradle"),
+            "android {\n  defaultConfig {\n    versionCode 10003\n    versionName \"1.0.3\"\n  }\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("pubspec.yaml"),
+            "name: demo\nversion: 1.0.3+10003\n",
+        )
+        .unwrap();
+
+        let changed = set_project_version(dir.path(), "v1.0.4").unwrap();
+        assert_eq!(changed.len(), 5);
+
+        let package: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("package.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(package["version"], "1.0.4");
+        assert_eq!(package["name"], "demo");
+
+        let tauri: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("src-tauri/tauri.conf.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(tauri["version"], "1.0.4");
+
+        let cargo = std::fs::read_to_string(dir.path().join("src-tauri/Cargo.toml")).unwrap();
+        assert!(cargo.contains("version = \"1.0.4\""));
+        assert!(cargo.contains("name = \"tauri-app\""));
+
+        let gradle =
+            std::fs::read_to_string(dir.path().join("android/app/build.gradle")).unwrap();
+        assert!(gradle.contains("versionCode 10004"));
+        assert!(gradle.contains("versionName \"1.0.4\""));
+
+        let pubspec = std::fs::read_to_string(dir.path().join("pubspec.yaml")).unwrap();
+        assert!(pubspec.contains("version: 1.0.4+10004"));
+
+        assert!(set_project_version(dir.path(), "1.0.4/../x").is_err());
     }
 
     #[test]

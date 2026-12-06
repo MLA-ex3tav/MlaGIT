@@ -600,6 +600,8 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   nombre `Proyecto-<versión>.<ext>`: MSI/EXE, `.sig` y `latest.json` en Tauri,
   y `.apk` en proyectos móviles (Capacitor, React Native, Expo, Flutter). Cada
   compilación se archiva en `MlaGIT/<versión>/` (archivos, log y manifiesto)
-  y esa carpeta se excluye de git. La UI muestra la última versión publicada y
-  la última compilada.
+  y esa carpeta se excluye de git. Antes de compilar, la versión escrita en la
+  UI se guarda en `package.json`, `tauri.conf.json`, `Cargo.toml`,
+  `android/app/build.gradle` o `pubspec.yaml`, para que los binarios salgan con
+  esa versión. La UI muestra la última versión publicada y la última compilada.
 - Sin backend, sin telemetría, sin cuentas propias.

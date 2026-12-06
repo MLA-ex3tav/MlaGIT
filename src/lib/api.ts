@@ -194,8 +194,8 @@ export const api = {
 
   publishInfo: (projectId: string): Promise<BuildInfo> =>
     commands.publishInfo(projectId),
-  publishBuild: (projectId: string): Promise<BuildResult> =>
-    commands.publishBuild(projectId),
+  publishBuild: (projectId: string, version?: string): Promise<BuildResult> =>
+    commands.publishBuild(projectId, version ?? null),
   publishRelease: (
     projectId: string,
     version: string,

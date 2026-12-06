@@ -51,6 +51,11 @@
       salen los botones de despliegue y **no** aparece "Compilar".
 - [ ] "Compilar vX" (solo escritorio) ejecuta el build y muestra salida,
       duración y resultado.
+- [ ] Con el proyecto en 1.0.3, compilar v1.0.4 actualiza `package.json`,
+      `tauri.conf.json` y `Cargo.toml`, y genera `*1.0.4*.exe/.msi`.
+- [ ] En un proyecto móvil, compilar v1.0.4 actualiza `versionName`/`versionCode`
+      (o `pubspec.yaml`) y genera `*1.0.4.apk`.
+- [ ] Tras compilar, "Última compilada" muestra 1.0.4 y la carpeta `MlaGIT/1.0.4`.
 - [ ] Vercel/Netlify se lanzan desde Resumen y Cloudflare abre su panel.
 - [ ] En una app de escritorio, "Publicar vX en GitHub" crea tag y release.
 - [ ] Una versión inválida se rechaza con mensaje.
