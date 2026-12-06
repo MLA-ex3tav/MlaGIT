@@ -1,0 +1,258 @@
+use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::domain::deploy::DeployState;
+use crate::domain::error::{AppError, AppResult, ErrorCode};
+use crate::domain::provider::ProviderId;
+
+use super::http::get_json;
+use super::{
+    DeployProvider, DeploySnapshot, ProviderAccount, ProviderLink, ProviderProject, ResolvedTarget,
+};
+
+const API_BASE: &str = "https://api.netlify.com/api/v1";
+
+pub struct Netlify {
+    base: String,
+}
+
+impl Netlify {
+    pub fn new() -> Self {
+        Self {
+            base: API_BASE.to_string(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_base(base: &str) -> Self {
+        Self {
+            base: base.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UserDto {
+    email: Option<String>,
+    full_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SiteDto {
+    id: String,
+    name: String,
+    url: Option<String>,
+    ssl_url: Option<String>,
+    repo_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DeployDto {
+    state: String,
+    deploy_url: Option<String>,
+    ssl_url: Option<String>,
+    created_at: Option<String>,
+    commit_ref: Option<String>,
+    title: Option<String>,
+}
+
+#[async_trait]
+impl DeployProvider for Netlify {
+    fn id(&self) -> ProviderId {
+        ProviderId::Netlify
+    }
+
+    async fn verify(&self, http: &reqwest::Client, token: &str) -> AppResult<ProviderAccount> {
+        let url = format!("{}/user", self.base);
+        let user: UserDto = get_json(http, token, &url, self.id()).await?;
+        Ok(ProviderAccount {
+            label: user
+                .email
+                .or(user.full_name)
+                .unwrap_or_else(|| "Netlify".to_string()),
+            config: None,
+        })
+    }
+
+    async fn resolve(
+        &self,
+        http: &reqwest::Client,
+        token: &str,
+        project: &ProviderProject,
+        link: &ProviderLink,
+        _config: &Value,
+    ) -> AppResult<ResolvedTarget> {
+        let site = if !link.external_id.is_empty() {
+            let url = format!("{}/sites/{}", self.base, link.external_id);
+            get_json::<SiteDto>(http, token, &url, self.id()).await?
+        } else {
+            let url = format!("{}/sites?per_page=100", self.base);
+            let sites: Vec<SiteDto> = get_json(http, token, &url, self.id()).await?;
+            let matched = sites.into_iter().find(|candidate| {
+                let repo_matches = project
+                    .repo
+                    .as_deref()
+                    .zip(project.owner.as_deref())
+                    .is_some_and(|(repo, owner)| {
+                        let needle = format!("{owner}/{repo}").to_lowercase();
+                        candidate
+                            .repo_url
+                            .as_deref()
+                            .is_some_and(|url| url.to_lowercase().contains(&needle))
+                    });
+                repo_matches || candidate.name.eq_ignore_ascii_case(&project.name)
+            });
+            let Some(site) = matched else {
+                return Err(AppError::new(
+                    ErrorCode::NotFound,
+                    "Netlify: no se encontró un site vinculado a este repo",
+                ));
+            };
+            site
+        };
+
+        Ok(ResolvedTarget {
+            web_url: site
+                .ssl_url
+                .or(site.url)
+                .unwrap_or_else(|| "https://app.netlify.com".to_string()),
+            id: site.id,
+            label: site.name,
+            account_id: None,
+        })
+    }
+
+    async fn status(
+        &self,
+        http: &reqwest::Client,
+        token: &str,
+        target: &ResolvedTarget,
+        _config: &Value,
+    ) -> AppResult<DeploySnapshot> {
+        let url = format!("{}/sites/{}/deploys?per_page=1", self.base, target.id);
+        let deploys: Vec<DeployDto> = get_json(http, token, &url, self.id()).await?;
+        let Some(deploy) = deploys.into_iter().next() else {
+            return Ok(DeploySnapshot {
+                state: DeployState::Unknown,
+                deploy_url: None,
+                commit_sha: None,
+                commit_message: None,
+                created_at: None,
+            });
+        };
+
+        let state = match deploy.state.to_lowercase().as_str() {
+            "ready" => DeployState::Success,
+            "building" | "processing" | "preparing" => DeployState::Building,
+            "new" | "enqueued" => DeployState::Queued,
+            "error" => DeployState::Failed,
+            "canceled" | "cancelled" | "skipped" => DeployState::Canceled,
+            _ => DeployState::Unknown,
+        };
+
+        Ok(DeploySnapshot {
+            state,
+            deploy_url: deploy.ssl_url.or(deploy.deploy_url),
+            commit_sha: deploy.commit_ref,
+            commit_message: deploy.title,
+            created_at: deploy.created_at,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn target() -> ResolvedTarget {
+        ResolvedTarget {
+            id: "site_1".to_string(),
+            label: "demo".to_string(),
+            web_url: "https://demo.netlify.app".to_string(),
+            account_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn verifies_account() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/user"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "email": "mla@example.com",
+                "full_name": "MLA"
+            })))
+            .mount(&server)
+            .await;
+
+        let account = Netlify::with_base(&server.uri())
+            .verify(&reqwest::Client::new(), "token")
+            .await
+            .unwrap();
+        assert_eq!(account.label, "mla@example.com");
+    }
+
+    #[tokio::test]
+    async fn maps_failed_deploy() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/sites/site_1/deploys"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "state": "error",
+                "ssl_url": "https://demo.netlify.app",
+                "created_at": "2026-12-01T10:00:00Z",
+                "commit_ref": "abc1234",
+                "title": "fix: algo"
+            }])))
+            .mount(&server)
+            .await;
+
+        let snapshot = Netlify::with_base(&server.uri())
+            .status(&reqwest::Client::new(), "token", &target(), &Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(snapshot.state, DeployState::Failed);
+        assert_eq!(snapshot.commit_sha.as_deref(), Some("abc1234"));
+    }
+
+    #[tokio::test]
+    async fn resolves_by_repo_url() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/sites"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                {
+                    "id": "site_1",
+                    "name": "demo",
+                    "url": "http://demo.netlify.app",
+                    "ssl_url": "https://demo.netlify.app",
+                    "repo_url": "https://github.com/mla/demo"
+                }
+            ])))
+            .mount(&server)
+            .await;
+
+        let resolved = Netlify::with_base(&server.uri())
+            .resolve(
+                &reqwest::Client::new(),
+                "token",
+                &ProviderProject {
+                    name: "otro".to_string(),
+                    owner: Some("mla".to_string()),
+                    repo: Some("demo".to_string()),
+                },
+                &ProviderLink {
+                    external_id: String::new(),
+                    external_label: None,
+                },
+                &Value::Null,
+            )
+            .await
+            .unwrap();
+        assert_eq!(resolved.id, "site_1");
+        assert_eq!(resolved.web_url, "https://demo.netlify.app");
+    }
+}

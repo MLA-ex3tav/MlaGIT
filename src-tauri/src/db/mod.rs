@@ -48,7 +48,10 @@ impl Db {
 }
 
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("../../migrations/0001_init.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("../../migrations/0001_init.sql")),
+        M::up(include_str!("../../migrations/0002_provider_config.sql")),
+    ])
 }
 
 pub fn migrate(conn: &mut Connection) -> AppResult<()> {

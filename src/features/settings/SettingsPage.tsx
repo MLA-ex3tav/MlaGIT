@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { api, toAppError } from "@/lib/api";
 import type { GithubConnection } from "@/lib/bindings";
 import { strings } from "@/lib/strings";
+import { ProviderSettings } from "@/features/deploys/ProviderSettings";
 
 type SettingsPageProps = {
   open: boolean;
@@ -68,7 +69,7 @@ export function SettingsPage({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{strings.settings.title}</DialogTitle>
           <DialogDescription>{strings.settings.description}</DialogDescription>
@@ -143,6 +144,10 @@ export function SettingsPage({
             </Button>
           </div>
         </section>
+
+        <div className="border-t pt-3">
+          <ProviderSettings />
+        </div>
       </DialogContent>
     </Dialog>
   );

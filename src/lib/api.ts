@@ -6,12 +6,16 @@ import type {
   ConflictFile,
   CreatePullRequest_Deserialize,
   CreateRelease_Deserialize,
+  DeployCard,
   Detection,
   FileDiff,
   GithubConnection,
   MergeResult,
   Project,
   ProjectAdded,
+  ProviderHealth,
+  ProviderId,
+  ProviderInfo,
   PullRequestDetail,
   PullRequestSummary,
   RateLimit,
@@ -150,4 +154,16 @@ export const api = {
     commands.githubCreateRelease(projectId, input),
   githubRateLimit: (): Promise<RateLimit | null> =>
     commands.githubRateLimit(),
+
+  providersList: (): Promise<ProviderInfo[]> => commands.providersList(),
+  providersSetToken: (
+    providerId: ProviderId,
+    token: string,
+  ): Promise<ProviderHealth> => commands.providersSetToken(providerId, token),
+  providersTest: (providerId: ProviderId): Promise<ProviderHealth> =>
+    commands.providersTest(providerId),
+  providersClearToken: (providerId: ProviderId): Promise<null> =>
+    commands.providersClearToken(providerId),
+  providersDeploys: (projectId: string): Promise<DeployCard[]> =>
+    commands.providersDeploys(projectId),
 };

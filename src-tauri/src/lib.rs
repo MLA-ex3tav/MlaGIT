@@ -71,6 +71,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::git::git_merge,
             commands::git::git_conflicts,
             commands::git::git_resolve_conflict,
+            commands::providers::providers_list,
+            commands::providers::providers_set_token,
+            commands::providers::providers_test,
+            commands::providers::providers_clear_token,
+            commands::providers::providers_deploys,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -97,6 +102,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::github_api::ReleaseInfo>()
         .typ::<domain::github_api::CreateRelease>()
         .typ::<domain::github_api::RateLimit>()
+        .typ::<domain::deploy::DeployCard>()
+        .typ::<domain::deploy::DeployState>()
+        .typ::<domain::deploy::ProviderInfo>()
+        .typ::<domain::deploy::ProviderHealth>()
         .typ::<domain::error::AppError>()
 }
 

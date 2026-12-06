@@ -1,10 +1,17 @@
+pub mod api;
 pub mod cloudflare;
 pub mod detect;
 pub mod firebase;
 pub mod fly;
 pub mod netlify;
+pub mod service;
 pub mod supabase;
 pub mod vercel;
+
+pub use api::{
+    provider_for, DeploySnapshot, ProviderAccount, ProviderLink, ProviderProject, ResolvedTarget,
+};
+pub use service::ProviderService;
 
 pub use cloudflare::Cloudflare;
 pub use detect::{config_files, detect_all, Confidence, Detection, Detector};

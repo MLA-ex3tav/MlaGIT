@@ -1,6 +1,7 @@
 pub mod github;
 pub mod git;
 pub mod projects;
+pub mod providers;
 
 use std::sync::{Arc, RwLock};
 
@@ -11,6 +12,7 @@ use crate::db::ProjectRow;
 use crate::git::GitService;
 use crate::github::{GithubClient, GithubService};
 use crate::projects::{ProjectRepo, ProjectService};
+use crate::providers::ProviderService;
 use crate::secrets::SecretStore;
 
 /// Shared application state. Cheap domain services are built per command from
@@ -40,6 +42,14 @@ impl AppState {
             ProjectRepo::new(self.db.clone()),
             self.secrets.clone(),
             self.github.clone(),
+        )
+    }
+
+    pub fn provider_service(&self) -> ProviderService {
+        ProviderService::new(
+            self.db.clone(),
+            ProjectRepo::new(self.db.clone()),
+            self.secrets.clone(),
         )
     }
 

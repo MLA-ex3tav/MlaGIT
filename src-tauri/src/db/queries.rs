@@ -202,6 +202,155 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+pub struct ProviderRow {
+    pub id: String,
+    pub display_name: String,
+    pub enabled: bool,
+    pub token_ref: Option<String>,
+    pub account_label: Option<String>,
+    pub config_json: Option<String>,
+}
+
+pub fn list_providers(conn: &Connection) -> AppResult<Vec<ProviderRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, display_name, enabled, token_ref, account_label, config_json
+         FROM providers",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(ProviderRow {
+                id: row.get(0)?,
+                display_name: row.get(1)?,
+                enabled: row.get::<_, i64>(2)? != 0,
+                token_ref: row.get(3)?,
+                account_label: row.get(4)?,
+                config_json: row.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn update_provider_auth(
+    conn: &Connection,
+    provider_id: &str,
+    enabled: bool,
+    token_ref: Option<&str>,
+    account_label: Option<&str>,
+    config_json: Option<&str>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE providers
+         SET enabled = ?2, token_ref = ?3, account_label = ?4, config_json = ?5,
+             last_verified_at = ?6
+         WHERE id = ?1",
+        params![
+            provider_id,
+            i64::from(enabled),
+            token_ref,
+            account_label,
+            config_json,
+            now_iso(),
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn clear_provider_auth(conn: &Connection, provider_id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE providers
+         SET enabled = 0, token_ref = NULL, account_label = NULL, config_json = NULL,
+             last_verified_at = NULL
+         WHERE id = ?1",
+        [provider_id],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderLinkRow {
+    pub id: String,
+    pub provider_id: String,
+    pub external_id: String,
+    pub external_label: Option<String>,
+    pub web_url: Option<String>,
+    pub config_json: Option<String>,
+}
+
+pub fn list_provider_links(
+    conn: &Connection,
+    project_id: &str,
+) -> AppResult<Vec<ProviderLinkRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, provider_id, external_id, external_label, web_url, config_json
+         FROM provider_links WHERE project_id = ?1 ORDER BY provider_id",
+    )?;
+    let rows = stmt
+        .query_map([project_id], |row| {
+            Ok(ProviderLinkRow {
+                id: row.get(0)?,
+                provider_id: row.get(1)?,
+                external_id: row.get(2)?,
+                external_label: row.get(3)?,
+                web_url: row.get(4)?,
+                config_json: row.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn update_provider_link_target(
+    conn: &Connection,
+    link_id: &str,
+    external_id: &str,
+    external_label: &str,
+    web_url: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE provider_links
+         SET external_id = ?2, external_label = ?3, web_url = ?4
+         WHERE id = ?1",
+        params![link_id, external_id, external_label, web_url],
+    )?;
+    Ok(())
+}
+
+pub fn upsert_deploy_status(
+    conn: &Connection,
+    link_id: &str,
+    state: &str,
+    deploy_url: Option<&str>,
+    commit_sha: Option<&str>,
+    commit_message: Option<&str>,
+    created_at: Option<&str>,
+    checked_at: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO deploy_status
+            (provider_link_id, state, deploy_url, commit_sha, commit_message, created_at, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (provider_link_id) DO UPDATE SET
+            state = excluded.state,
+            deploy_url = excluded.deploy_url,
+            commit_sha = excluded.commit_sha,
+            commit_message = excluded.commit_message,
+            created_at = excluded.created_at,
+            checked_at = excluded.checked_at",
+        params![
+            link_id,
+            state,
+            deploy_url,
+            commit_sha,
+            commit_message,
+            created_at,
+            checked_at,
+        ],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,351 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::db::queries::{
+    clear_provider_auth, list_provider_links, list_providers, update_provider_auth,
+    update_provider_link_target, upsert_deploy_status,
+};
+use crate::db::{now_iso, Db};
+use crate::domain::deploy::{DeployCard, DeployState, ProviderHealth, ProviderInfo};
+use crate::domain::error::{AppError, AppResult, ErrorCode};
+use crate::domain::provider::ProviderId;
+use crate::projects::ProjectRepo;
+use crate::secrets::SecretStore;
+
+use super::api::{provider_for, ProviderLink as ApiLink, ProviderProject};
+
+pub fn token_key(id: ProviderId) -> String {
+    format!("{}/token", id.as_str())
+}
+
+#[derive(Clone)]
+pub struct ProviderService {
+    db: Db,
+    repo: ProjectRepo,
+    secrets: Arc<dyn SecretStore>,
+    http: reqwest::Client,
+}
+
+impl ProviderService {
+    pub fn new(db: Db, repo: ProjectRepo, secrets: Arc<dyn SecretStore>) -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Self {
+            db,
+            repo,
+            secrets,
+            http,
+        }
+    }
+
+    pub fn list(&self) -> AppResult<Vec<ProviderInfo>> {
+        let rows = self.db.with(|conn| list_providers(conn))?;
+        let mut infos = Vec::new();
+
+        for id in ProviderId::ALL {
+            let Some(row) = rows.iter().find(|row| row.id == id.as_str()) else {
+                continue;
+            };
+            infos.push(ProviderInfo {
+                id,
+                display_name: id.display_name().to_string(),
+                enabled: row.enabled,
+                has_token: self
+                    .secrets
+                    .get(&token_key(id))
+                    .ok()
+                    .flatten()
+                    .is_some(),
+                account_label: row.account_label.clone(),
+            });
+        }
+
+        Ok(infos)
+    }
+
+    pub async fn set_token(
+        &self,
+        id: ProviderId,
+        token: &str,
+    ) -> AppResult<ProviderHealth> {
+        let provider = provider_for(id).ok_or_else(unsupported)?;
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::Config,
+                "el token no puede estar vacío",
+            ));
+        }
+
+        let account = provider.verify(&self.http, token).await?;
+        let key = token_key(id);
+        self.secrets.set(&key, token)?;
+        let config = account.config.as_ref().map(Value::to_string);
+
+        self.db.with(|conn| {
+            update_provider_auth(
+                conn,
+                id.as_str(),
+                true,
+                Some(&key),
+                Some(&account.label),
+                config.as_deref(),
+            )
+        })?;
+
+        Ok(ProviderHealth {
+            ok: true,
+            account_label: Some(account.label),
+            message: Some("conectado".to_string()),
+        })
+    }
+
+    pub fn clear_token(&self, id: ProviderId) -> AppResult<()> {
+        self.secrets.delete(&token_key(id))?;
+        self.db
+            .with(|conn| clear_provider_auth(conn, id.as_str()))
+    }
+
+    pub async fn test(&self, id: ProviderId) -> AppResult<ProviderHealth> {
+        let provider = provider_for(id).ok_or_else(unsupported)?;
+        let Some(token) = self.secrets.get(&token_key(id))? else {
+            return Ok(ProviderHealth {
+                ok: false,
+                account_label: None,
+                message: Some("no hay token configurado".to_string()),
+            });
+        };
+
+        match provider.verify(&self.http, &token).await {
+            Ok(account) => Ok(ProviderHealth {
+                ok: true,
+                account_label: Some(account.label),
+                message: Some("conexión correcta".to_string()),
+            }),
+            Err(error) => Ok(ProviderHealth {
+                ok: false,
+                account_label: None,
+                message: Some(error.message),
+            }),
+        }
+    }
+
+    pub async fn deploys(&self, project_id: &str) -> AppResult<Vec<DeployCard>> {
+        let project = self
+            .repo
+            .find(project_id)?
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "proyecto no encontrado"))?;
+        let links = self.db.with(|conn| list_provider_links(conn, project_id))?;
+        let providers = self.db.with(|conn| list_providers(conn))?;
+
+        let project_ctx = ProviderProject {
+            name: project.name.clone(),
+            owner: project.github_owner.clone(),
+            repo: project.github_repo.clone(),
+        };
+
+        let mut cards = Vec::new();
+        for link in links {
+            let Ok(provider_id) = link.provider_id.parse::<ProviderId>() else {
+                continue;
+            };
+            let Some(provider) = provider_for(provider_id) else {
+                continue;
+            };
+            let token = self.secrets.get(&token_key(provider_id))?;
+
+            let config = providers
+                .iter()
+                .find(|row| row.id == provider_id.as_str())
+                .and_then(|row| row.config_json.as_deref())
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .unwrap_or(Value::Null);
+
+            let Some(token) = token else {
+                cards.push(DeployCard {
+                    provider: provider_id,
+                    external_label: link.external_label.clone(),
+                    web_url: link.web_url.clone(),
+                    state: DeployState::Unknown,
+                    deploy_url: None,
+                    commit_sha: None,
+                    commit_message: None,
+                    created_at: None,
+                    checked_at: None,
+                    configured: false,
+                    error: None,
+                });
+                continue;
+            };
+
+            let api_link = ApiLink {
+                external_id: link.external_id.clone(),
+                external_label: link.external_label.clone(),
+            };
+
+            match provider
+                .resolve(&self.http, &token, &project_ctx, &api_link, &config)
+                .await
+            {
+                Ok(target) => {
+                    self.db.with(|conn| {
+                        update_provider_link_target(
+                            conn,
+                            &link.id,
+                            &target.id,
+                            &target.label,
+                            &target.web_url,
+                        )
+                    })?;
+
+                    match provider
+                        .status(&self.http, &token, &target, &config)
+                        .await
+                    {
+                        Ok(snapshot) => {
+                            let checked_at = now_iso();
+                            self.db.with(|conn| {
+                                upsert_deploy_status(
+                                    conn,
+                                    &link.id,
+                                    snapshot.state.as_str(),
+                                    snapshot.deploy_url.as_deref(),
+                                    snapshot.commit_sha.as_deref(),
+                                    snapshot.commit_message.as_deref(),
+                                    snapshot.created_at.as_deref(),
+                                    &checked_at,
+                                )
+                            })?;
+
+                            cards.push(DeployCard {
+                                provider: provider_id,
+                                external_label: Some(target.label),
+                                web_url: Some(target.web_url),
+                                state: snapshot.state,
+                                deploy_url: snapshot.deploy_url,
+                                commit_sha: snapshot.commit_sha,
+                                commit_message: snapshot.commit_message,
+                                created_at: snapshot.created_at,
+                                checked_at: Some(checked_at),
+                                configured: true,
+                                error: None,
+                            });
+                        }
+                        Err(error) => cards.push(error_card(
+                            provider_id,
+                            Some(target.label),
+                            Some(target.web_url),
+                            error,
+                        )),
+                    }
+                }
+                Err(error) => cards.push(error_card(
+                    provider_id,
+                    link.external_label.clone(),
+                    link.web_url.clone(),
+                    error,
+                )),
+            }
+        }
+
+        Ok(cards)
+    }
+}
+
+fn unsupported() -> AppError {
+    AppError::new(
+        ErrorCode::ProviderUnsupported,
+        "ese proveedor todavía no está disponible",
+    )
+}
+
+fn error_card(
+    provider: ProviderId,
+    external_label: Option<String>,
+    web_url: Option<String>,
+    error: AppError,
+) -> DeployCard {
+    DeployCard {
+        provider,
+        external_label,
+        web_url,
+        state: DeployState::Unknown,
+        deploy_url: None,
+        commit_sha: None,
+        commit_message: None,
+        created_at: None,
+        checked_at: None,
+        configured: true,
+        error: Some(error.message),
+    }
+}
+
+#[allow(dead_code)]
+fn _assert_trait_object(_: &dyn super::api::DeployProvider) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::NewProject;
+    use crate::providers::{Confidence, Detection};
+    use crate::secrets::MemoryStore;
+
+    fn service() -> ProviderService {
+        let db = Db::open_in_memory().unwrap();
+        let repo = ProjectRepo::new(db.clone());
+        repo.insert(&NewProject {
+            id: "p1".to_string(),
+            name: "demo".to_string(),
+            path: std::path::PathBuf::from("C:/demo"),
+            remote_url: None,
+            default_branch: Some("main".to_string()),
+            github_owner: Some("mla".to_string()),
+            github_repo: Some("demo".to_string()),
+            github_id: None,
+        })
+        .unwrap();
+        repo.link_provider(
+            "p1",
+            &Detection {
+                provider: ProviderId::Vercel,
+                source_file: "vercel.json".to_string(),
+                external_id: Some("prj_1".to_string()),
+                external_label: Some("demo".to_string()),
+                confidence: Confidence::Exact,
+            },
+        )
+        .unwrap();
+        ProviderService::new(
+            db,
+            repo,
+            Arc::new(MemoryStore::default()),
+        )
+    }
+
+    #[test]
+    fn list_reports_all_providers() {
+        let service = service();
+        let providers = service.list().unwrap();
+        assert_eq!(providers.len(), 6);
+        let vercel = providers.iter().find(|p| p.id == ProviderId::Vercel).unwrap();
+        assert!(!vercel.has_token);
+    }
+
+    #[test]
+    fn deploy_without_token_is_unconfigured() {
+        let service = service();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let cards = runtime.block_on(service.deploys("p1")).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert!(!cards[0].configured);
+        assert_eq!(cards[0].state, DeployState::Unknown);
+        assert!(cards[0].error.is_none());
+    }
+}

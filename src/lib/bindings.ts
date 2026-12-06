@@ -42,6 +42,11 @@ export const commands = {
 	gitMerge: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeResult>("git_merge", { projectId, name }, options),
 	gitConflicts: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConflictFile[]>("git_conflicts", { projectId }, options),
 	gitResolveConflict: (projectId: string, path: string, strategy: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve_conflict", { projectId, path, strategy }, options),
+	providersList: (options?: InvokeOptions) => __TAURI_INVOKE<ProviderInfo_Serialize[]>("providers_list", undefined, options),
+	providersSetToken: (providerId: string, token: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_set_token", { providerId, token }, options),
+	providersTest: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_test", { providerId }, options),
+	providersClearToken: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("providers_clear_token", { providerId }, options),
+	providersDeploys: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeployCard_Serialize[]>("providers_deploys", { projectId }, options),
 };
 
 /* Types */
@@ -158,6 +163,38 @@ export type CreateRelease_Serialize = {
 	body: string | null,
 	draft: boolean,
 };
+
+export type DeployCard = DeployCard_Serialize | DeployCard_Deserialize;
+
+export type DeployCard_Deserialize = {
+	provider: ProviderId,
+	externalLabel?: string | null,
+	webUrl?: string | null,
+	state: DeployState,
+	deployUrl?: string | null,
+	commitSha?: string | null,
+	commitMessage?: string | null,
+	createdAt?: string | null,
+	checkedAt?: string | null,
+	configured: boolean,
+	error?: string | null,
+};
+
+export type DeployCard_Serialize = {
+	provider: ProviderId,
+	externalLabel: string | null,
+	webUrl: string | null,
+	state: DeployState,
+	deployUrl: string | null,
+	commitSha: string | null,
+	commitMessage: string | null,
+	createdAt: string | null,
+	checkedAt: string | null,
+	configured: boolean,
+	error: string | null,
+};
+
+export type DeployState = "success" | "building" | "queued" | "failed" | "canceled" | "unknown";
 
 export type Detection = Detection_Serialize | Detection_Deserialize;
 
@@ -308,7 +345,39 @@ export type Project_Serialize = {
 	lastOpenedAt: string | null,
 };
 
+export type ProviderHealth = ProviderHealth_Serialize | ProviderHealth_Deserialize;
+
+export type ProviderHealth_Deserialize = {
+	ok: boolean,
+	accountLabel?: string | null,
+	message?: string | null,
+};
+
+export type ProviderHealth_Serialize = {
+	ok: boolean,
+	accountLabel: string | null,
+	message: string | null,
+};
+
 export type ProviderId = "vercel" | "firebase" | "netlify" | "cloudflare" | "supabase" | "fly";
+
+export type ProviderInfo = ProviderInfo_Serialize | ProviderInfo_Deserialize;
+
+export type ProviderInfo_Deserialize = {
+	id: ProviderId,
+	displayName: string,
+	enabled: boolean,
+	hasToken: boolean,
+	accountLabel?: string | null,
+};
+
+export type ProviderInfo_Serialize = {
+	id: ProviderId,
+	displayName: string,
+	enabled: boolean,
+	hasToken: boolean,
+	accountLabel: string | null,
+};
 
 export type PullRequestDetail = PullRequestDetail_Serialize | PullRequestDetail_Deserialize;
 

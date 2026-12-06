@@ -1,3 +1,4 @@
+pub mod deploy;
 pub mod error;
 pub mod git;
 pub mod github_api;

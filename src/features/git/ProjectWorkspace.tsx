@@ -15,8 +15,15 @@ import { BranchesTab } from "./BranchesTab";
 import { ChangesTab } from "./ChangesTab";
 import { HistoryTab } from "./HistoryTab";
 import { GithubTab } from "@/features/github/GithubTab";
+import { DeploysTab } from "@/features/deploys/DeploysTab";
 
-type TabId = "overview" | "changes" | "history" | "branches" | "github";
+type TabId =
+  | "overview"
+  | "changes"
+  | "history"
+  | "branches"
+  | "github"
+  | "deploys";
 
 const tabs: Array<{ id: TabId; label: string }> = [
   { id: "overview", label: strings.tabs.overview },
@@ -24,6 +31,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
   { id: "history", label: strings.tabs.history },
   { id: "branches", label: strings.tabs.branches },
   { id: "github", label: strings.tabs.github },
+  { id: "deploys", label: strings.tabs.deploys },
 ];
 
 export function ProjectWorkspace({
@@ -100,6 +108,7 @@ export function ProjectWorkspace({
         {tab === "history" ? <HistoryTab project={project} /> : null}
         {tab === "branches" ? <BranchesTab project={project} /> : null}
         {tab === "github" ? <GithubTab project={project} /> : null}
+        {tab === "deploys" ? <DeploysTab project={project} /> : null}
       </div>
     </section>
   );
