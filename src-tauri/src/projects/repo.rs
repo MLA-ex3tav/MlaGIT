@@ -1,10 +1,27 @@
 use crate::db::queries::{
-    delete_project, find_project, find_project_by_path, insert_project, list_projects,
-    touch_project, upsert_provider_link, ProviderLinkInput,
+    delete_project, find_project, find_project_by_path, insert_project, insert_project_with_links,
+    list_projects, touch_project, upsert_provider_link, ProviderLinkInput,
 };
 use crate::db::{Db, NewProject, ProjectRow};
 use crate::domain::error::AppResult;
 use crate::providers::Detection;
+
+fn detection_to_link(detection: &Detection) -> ProviderLinkInput {
+    let config_json = serde_json::json!({
+        "sourceFile": detection.source_file,
+        "confidence": detection.confidence,
+    })
+    .to_string();
+
+    ProviderLinkInput {
+        provider_id: detection.provider,
+        external_id: detection.external_id.clone().unwrap_or_default(),
+        external_label: detection.external_label.clone(),
+        web_url: None,
+        auto_detected: true,
+        config_json: Some(config_json),
+    }
+}
 
 /// Persistence boundary for projects and their provider links.
 #[derive(Clone)]
@@ -41,24 +58,21 @@ impl ProjectRepo {
         self.db.with(|conn| delete_project(conn, id))
     }
 
+    /// Persists a project and every detection in one transaction.
+    pub fn insert_with_links(
+        &self,
+        project: &NewProject,
+        detections: &[Detection],
+    ) -> AppResult<ProjectRow> {
+        let links: Vec<ProviderLinkInput> = detections.iter().map(detection_to_link).collect();
+        self.db
+            .with(|conn| insert_project_with_links(conn, project, &links))
+    }
+
     /// Persists a detection. Detections without a provider id are stored with
     /// an empty `external_id` meaning "detected, pending resolution by name".
     pub fn link_provider(&self, project_id: &str, detection: &Detection) -> AppResult<String> {
-        let config_json = serde_json::json!({
-            "sourceFile": detection.source_file,
-            "confidence": detection.confidence,
-        })
-        .to_string();
-
-        let input = ProviderLinkInput {
-            provider_id: detection.provider,
-            external_id: detection.external_id.clone().unwrap_or_default(),
-            external_label: detection.external_label.clone(),
-            web_url: None,
-            auto_detected: true,
-            config_json: Some(config_json),
-        };
-
+        let input = detection_to_link(detection);
         self.db
             .with(|conn| upsert_provider_link(conn, project_id, &input))
     }

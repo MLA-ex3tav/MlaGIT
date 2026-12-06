@@ -19,7 +19,7 @@ fn row_to_project(row: &Row<'_>) -> rusqlite::Result<ProjectRow> {
     })
 }
 
-pub fn insert_project(conn: &mut Connection, project: &NewProject) -> AppResult<ProjectRow> {
+pub fn insert_project(conn: &Connection, project: &NewProject) -> AppResult<ProjectRow> {
     let created_at = now_iso();
     conn.execute(
         "INSERT INTO projects
@@ -162,7 +162,7 @@ pub fn insert_project_with_links(
     links: &[ProviderLinkInput],
 ) -> AppResult<ProjectRow> {
     let tx = conn.transaction()?;
-    insert_project(&mut tx, project)?;
+    insert_project(&tx, project)?;
     for link in links {
         upsert_provider_link_inner(&tx, &project.id, link)?;
     }
