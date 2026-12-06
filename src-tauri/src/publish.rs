@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult};
+use crate::domain::publish::{BuildInfo, BuildResult, ReleaseAsset};
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_OUTPUT_BYTES: usize = 16_000;
@@ -304,6 +304,15 @@ fn build_command(
         ),
         "flutter" => flutter_build(project_path),
         "rust" => Some("cargo build --release".to_string()),
+        "capacitor" => capacitor_build(project_path, package, package_manager),
+        "expo" | "react-native" => android_gradle(project_path, None).or_else(|| {
+            package.and_then(|package| {
+                package
+                    .scripts
+                    .contains_key("build")
+                    .then(|| format!("{package_manager} run build"))
+            })
+        }),
         "electron" => package.and_then(|package| {
             first_script(package, &["dist", "make", "package", "build"])
                 .map(|script| format!("{package_manager} run {script}"))
@@ -317,6 +326,67 @@ fn build_command(
     }
 }
 
+fn capacitor_build(
+    project_path: &Path,
+    package: Option<&PackageJson>,
+    package_manager: &str,
+) -> Option<String> {
+    let web = package.and_then(|package| {
+        package
+            .scripts
+            .contains_key("build")
+            .then(|| format!("{package_manager} run build"))
+    });
+
+    if !project_path.join("android").is_dir() {
+        return web;
+    }
+
+    let sync = "npx cap sync android".to_string();
+    let prefix = match web {
+        Some(web) => format!("{web} && {sync}"),
+        None => sync,
+    };
+    android_gradle(project_path, Some(prefix))
+}
+
+/// Builds an Android APK when the project has a Gradle wrapper. Release APKs
+/// are only used when the project has a signing config; otherwise a debug APK
+/// is produced (installable, but not store-ready).
+fn android_gradle(project_path: &Path, prefix: Option<String>) -> Option<String> {
+    let wrapper = if cfg!(windows) {
+        "android/gradlew.bat"
+    } else {
+        "android/gradlew"
+    };
+    if !project_path.join(wrapper).is_file() {
+        return None;
+    }
+
+    let executable = if cfg!(windows) {
+        ".\\gradlew.bat"
+    } else {
+        "./gradlew"
+    };
+    let task = if android_signed(project_path) {
+        "assembleRelease"
+    } else {
+        "assembleDebug"
+    };
+    let gradle = format!("cd android && {executable} {task}");
+    Some(match prefix {
+        Some(prefix) => format!("{prefix} && {gradle}"),
+        None => gradle,
+    })
+}
+
+fn android_signed(project_path: &Path) -> bool {
+    ["android/app/build.gradle", "android/app/build.gradle.kts"]
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(project_path.join(file)).ok())
+        .any(|raw| raw.contains("signingConfigs") && raw.contains("storeFile"))
+}
+
 fn first_script(package: &PackageJson, candidates: &[&str]) -> Option<String> {
     candidates
         .iter()
@@ -325,12 +395,16 @@ fn first_script(package: &PackageJson, candidates: &[&str]) -> Option<String> {
 }
 
 fn flutter_build(project_path: &Path) -> Option<String> {
+    if project_path.join("android").is_dir() {
+        return Some("flutter build apk --release".to_string());
+    }
+
     let targets: &[&str] = if cfg!(windows) {
-        &["windows", "android", "web"]
+        &["windows", "web"]
     } else if cfg!(target_os = "macos") {
-        &["macos", "ios", "android", "web"]
+        &["macos", "ios", "web"]
     } else {
-        &["linux", "android", "web"]
+        &["linux", "web"]
     };
     let target = targets
         .iter()
@@ -503,26 +577,251 @@ pub fn find_artifacts(
     files
 }
 
-/// Copies the built artifacts into `<project>/MlaGIT/<version>/` together with
-/// the build log and a manifest, and keeps that folder out of git status.
+/// Final asset name used on GitHub: `<app>-<version>.<ext>` (for example
+/// `FicaTostadoresAPPv2-1.0.3.msi`). Signature files keep their installer
+/// extension (`...exe.sig`).
+pub fn release_name(app: &str, version: &str, path: &Path) -> String {
+    let version = version.trim().trim_start_matches('v');
+    let version = if version.is_empty() { "0.0.0" } else { version };
+    let lower = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("asset")
+        .to_lowercase();
+    let extension = if let Some(installer) = lower.strip_suffix(".sig") {
+        let inner = Path::new(installer)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("bin");
+        // The Windows updater only needs one signature; keep it as
+        // `<app>-<version>.sig` (as published) and prefix the rest.
+        if inner == "exe" {
+            "sig".to_string()
+        } else {
+            format!("{inner}.sig")
+        }
+    } else if lower.ends_with(".app.tar.gz") {
+        "app.tar.gz".to_string()
+    } else {
+        Path::new(&lower)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("bin")
+            .to_string()
+    };
+    format!("{app}-{version}.{extension}")
+}
+
+/// Name used as the prefix of release assets: the project folder without
+/// spaces (`FicaTostadoresAPPv2`), falling back to `app`.
+pub fn app_name(project_path: &Path) -> String {
+    let raw = project_path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("app");
+    let cleaned: String = raw
+        .chars()
+        .filter(|value| value.is_ascii_alphanumeric() || matches!(value, '-' | '_' | '.'))
+        .collect();
+    if cleaned.is_empty() {
+        "app".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn is_mobile(kind: &str) -> bool {
+    matches!(kind, "capacitor" | "expo" | "react-native" | "flutter")
+}
+
+/// Collects the files that a release should upload and assigns them their
+/// GitHub name (`<app>-<version>.<ext>`).
+pub fn release_assets(
+    project_path: &Path,
+    kind: &str,
+    version: Option<&str>,
+    include_signatures: bool,
+) -> Vec<ReleaseAsset> {
+    let raw_version = version.filter(|value| !value.trim().is_empty());
+    let version = sanitize_version(raw_version);
+    let app = app_name(project_path);
+
+    let files = if is_mobile(kind) {
+        find_apks(project_path)
+    } else if kind == "electron" {
+        find_electron_installers(project_path, include_signatures)
+    } else {
+        find_artifacts(project_path, raw_version, include_signatures)
+    };
+
+    files
+        .into_iter()
+        .map(|path| ReleaseAsset {
+            name: release_name(&app, &version, &path),
+            path,
+        })
+        .collect()
+}
+
+/// Newest APK produced by Capacitor, React Native, Expo or Flutter.
+fn find_apks(project_path: &Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for directory in [
+        "android/app/build/outputs/apk/release",
+        "android/app/build/outputs/apk/debug",
+        "build/app/outputs/flutter-apk",
+        "build/app/outputs/apk/release",
+        "build/app/outputs/apk/debug",
+    ] {
+        collect_files(&project_path.join(directory), &mut files);
+    }
+
+    files.retain(|path| {
+        path.extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("apk"))
+    });
+    sort_newest_first(&mut files);
+    files.truncate(1);
+    files
+}
+
+fn find_electron_installers(
+    project_path: &Path,
+    include_signatures: bool,
+) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for directory in ["dist", "release", "out", "dist_electron"] {
+        collect_files(&project_path.join(directory), &mut files);
+    }
+
+    files.retain(|path| is_installer(path));
+    if !include_signatures {
+        files.retain(|path| !is_signature(path));
+    }
+    sort_newest_first(&mut files);
+    files.truncate(MAX_ARTIFACTS);
+    files
+}
+
+fn sort_newest_first(files: &mut [std::path::PathBuf]) {
+    files.sort_by(|left, right| {
+        let left_time = std::fs::metadata(left)
+            .and_then(|meta| meta.modified())
+            .ok();
+        let right_time = std::fs::metadata(right)
+            .and_then(|meta| meta.modified())
+            .ok();
+        right_time.cmp(&left_time)
+    });
+}
+
+/// Builds the `latest.json` manifest used by the Tauri updater. Returns
+/// `None` when there are no signed installers to advertise.
+pub fn latest_manifest(
+    tag: &str,
+    owner: &str,
+    repo: &str,
+    assets: &[ReleaseAsset],
+) -> Option<(String, Vec<u8>)> {
+    let version = tag.trim().trim_start_matches('v').to_string();
+    let mut platforms = serde_json::Map::new();
+
+    for installer in assets {
+        let Some(platform) = installer_platform(&installer.name) else {
+            continue;
+        };
+        let Some(signature) = signature_for(assets, installer) else {
+            continue;
+        };
+        let url = format!(
+            "https://github.com/{owner}/{repo}/releases/download/{tag}/{}",
+            installer.name
+        );
+        platforms.insert(
+            platform.to_string(),
+            serde_json::json!({ "signature": signature, "url": url }),
+        );
+    }
+
+    if platforms.is_empty() {
+        return None;
+    }
+
+    let manifest = serde_json::json!({
+        "version": version,
+        "notes": "Publicado con MlaGIT",
+        "pub_date": chrono::Utc::now().to_rfc3339(),
+        "platforms": platforms,
+    });
+    Some((
+        "latest.json".to_string(),
+        serde_json::to_vec_pretty(&manifest).ok()?,
+    ))
+}
+
+fn signature_for(assets: &[ReleaseAsset], installer: &ReleaseAsset) -> Option<String> {
+    let specific = format!("{}.sig", installer.name);
+    let generic = installer
+        .name
+        .strip_suffix(".exe")
+        .map(|stem| format!("{stem}.sig"));
+
+    let asset = assets
+        .iter()
+        .find(|candidate| candidate.name == specific)
+        .or_else(|| {
+            generic
+                .as_ref()
+                .and_then(|name| assets.iter().find(|candidate| &candidate.name == name))
+        })?;
+    std::fs::read_to_string(&asset.path)
+        .ok()
+        .map(|value| value.trim().to_string())
+}
+
+fn installer_platform(asset_name: &str) -> Option<&'static str> {
+    let name = asset_name.to_lowercase();
+    if name.ends_with(".exe") {
+        Some("windows-x86_64")
+    } else if name.ends_with(".msi") {
+        Some("windows-x86_64-msi")
+    } else if name.ends_with(".app.tar.gz") {
+        Some(if name.contains("aarch64") || name.contains("arm64") {
+            "darwin-aarch64"
+        } else {
+            "darwin-x86_64"
+        })
+    } else if name.ends_with(".appimage") {
+        Some("linux-x86_64")
+    } else {
+        None
+    }
+}
+
+/// Copies the built artifacts into `<project>/MlaGIT/<version>/` using their
+/// release names together with the build log and a manifest, and keeps that
+/// folder out of git status.
 pub fn archive_artifacts(
     project_path: &Path,
     version: Option<&str>,
-    artifacts: &[String],
+    assets: &[ReleaseAsset],
     output: &str,
 ) -> AppResult<std::path::PathBuf> {
     let version = sanitize_version(version);
     let directory = project_path.join("MlaGIT").join(&version);
+    if directory.exists() {
+        std::fs::remove_dir_all(&directory)?;
+    }
     std::fs::create_dir_all(&directory)?;
 
     let mut copied = Vec::new();
-    for artifact in artifacts {
-        let source = Path::new(artifact);
-        let Some(name) = source.file_name() else {
+    for asset in assets {
+        if !asset.path.is_file() {
             continue;
-        };
-        std::fs::copy(source, directory.join(name))?;
-        copied.push(name.to_string_lossy().into_owned());
+        }
+        std::fs::copy(&asset.path, directory.join(&asset.name))?;
+        copied.push(asset.name.clone());
     }
 
     std::fs::write(directory.join("build.log"), output)?;
@@ -819,10 +1118,10 @@ mod tests {
         assert_eq!(info.framework, "Flutter");
         assert_eq!(info.version.as_deref(), Some("2.0.0"));
         assert!(!info.is_web);
-        assert!(info
-            .build_command
-            .as_deref()
-            .is_some_and(|command| command.starts_with("flutter build ")));
+        assert_eq!(
+            info.build_command.as_deref(),
+            Some("flutter build apk --release")
+        );
     }
 
     #[test]
@@ -911,6 +1210,143 @@ mod tests {
     }
 
     #[test]
+    fn names_release_assets_after_the_project_and_version() {
+        assert_eq!(
+            app_name(Path::new("C:/Project/Fica TostadoresAPPv2")),
+            "FicaTostadoresAPPv2"
+        );
+        assert_eq!(
+            release_name(
+                "FicaTostadoresAPPv2",
+                "v1.0.3",
+                Path::new("bundle/nsis/Fica Tostadores_1.0.3_x64-setup.exe")
+            ),
+            "FicaTostadoresAPPv2-1.0.3.exe"
+        );
+        assert_eq!(
+            release_name(
+                "FicaTostadoresAPPv2",
+                "1.0.3",
+                Path::new("bundle/nsis/Fica Tostadores_1.0.3_x64-setup.exe.sig")
+            ),
+            "FicaTostadoresAPPv2-1.0.3.sig"
+        );
+        assert_eq!(
+            release_name(
+                "Demo",
+                "1.0.3",
+                Path::new("bundle/msi/demo_1.0.3_x64_en-US.msi")
+            ),
+            "Demo-1.0.3.msi"
+        );
+    }
+
+    #[test]
+    fn builds_latest_json_for_signed_tauri_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Demo-1.0.3.exe");
+        let exe_sig = dir.path().join("Demo-1.0.3.sig");
+        let msi = dir.path().join("Demo-1.0.3.msi");
+        let msi_sig = dir.path().join("Demo-1.0.3.msi.sig");
+        fs::write(&exe, "exe").unwrap();
+        fs::write(&exe_sig, "exe-signature").unwrap();
+        fs::write(&msi, "msi").unwrap();
+        fs::write(&msi_sig, "msi-signature").unwrap();
+
+        let assets = vec![
+            ReleaseAsset {
+                path: exe,
+                name: "Demo-1.0.3.exe".to_string(),
+            },
+            ReleaseAsset {
+                path: exe_sig,
+                name: "Demo-1.0.3.sig".to_string(),
+            },
+            ReleaseAsset {
+                path: msi,
+                name: "Demo-1.0.3.msi".to_string(),
+            },
+            ReleaseAsset {
+                path: msi_sig,
+                name: "Demo-1.0.3.msi.sig".to_string(),
+            },
+        ];
+
+        let (name, bytes) = latest_manifest("v1.0.3", "mla", "demo", &assets).unwrap();
+        assert_eq!(name, "latest.json");
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["version"], "1.0.3");
+        assert_eq!(
+            json["platforms"]["windows-x86_64"]["signature"],
+            "exe-signature"
+        );
+        assert_eq!(
+            json["platforms"]["windows-x86_64"]["url"],
+            "https://github.com/mla/demo/releases/download/v1.0.3/Demo-1.0.3.exe"
+        );
+        assert_eq!(
+            json["platforms"]["windows-x86_64-msi"]["signature"],
+            "msi-signature"
+        );
+
+        let unsigned = vec![ReleaseAsset {
+            path: dir.path().join("Demo-1.0.3.exe"),
+            name: "Demo-1.0.3.exe".to_string(),
+        }];
+        assert!(latest_manifest("v1.0.3", "mla", "demo", &unsigned).is_none());
+    }
+
+    #[test]
+    fn capacitor_builds_the_web_app_then_the_android_apk() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            package_with(
+                r#""@capacitor/core":"1","@capacitor/android":"1""#,
+                r#""vite":"1""#,
+                r#""build":"vite build""#,
+            ),
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("android")).unwrap();
+        fs::write(dir.path().join("android/gradlew.bat"), "").unwrap();
+        fs::write(dir.path().join("android/gradlew"), "").unwrap();
+
+        let info = detect(dir.path(), &[]);
+        let command = info.build_command.unwrap();
+        assert!(command.contains("npm run build"));
+        assert!(command.contains("npx cap sync android"));
+        assert!(command.ends_with("assembleDebug"));
+
+        fs::create_dir_all(dir.path().join("android/app")).unwrap();
+        fs::write(
+            dir.path().join("android/app/build.gradle"),
+            "android { signingConfigs { release { storeFile file('x.jks') } } }",
+        )
+        .unwrap();
+        let signed = detect(dir.path(), &[]).build_command.unwrap();
+        assert!(signed.ends_with("assembleRelease"));
+    }
+
+    #[test]
+    fn finds_the_newest_apk_for_mobile_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let apk = dir
+            .path()
+            .join("android/app/build/outputs/apk/debug/app-debug.apk");
+        fs::create_dir_all(apk.parent().unwrap()).unwrap();
+        fs::write(&apk, "apk").unwrap();
+
+        let assets = release_assets(dir.path(), "capacitor", Some("1.0.3"), false);
+        assert_eq!(assets.len(), 1);
+        assert_eq!(
+            assets[0].name,
+            format!("{}-1.0.3.apk", app_name(dir.path()))
+        );
+        assert_eq!(assets[0].path, apk);
+    }
+
+    #[test]
     fn archives_artifacts_by_version_and_excludes_the_folder() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".git/info")).unwrap();
@@ -920,14 +1356,17 @@ mod tests {
         let archived = archive_artifacts(
             dir.path(),
             Some("1.0.3"),
-            &[artifact.to_string_lossy().into_owned()],
+            &[ReleaseAsset {
+                path: artifact.clone(),
+                name: "demo-1.0.3.msi".to_string(),
+            }],
             "build output",
         )
         .unwrap();
 
         assert!(archived.ends_with("MlaGIT/1.0.3"));
         assert_eq!(
-            std::fs::read_to_string(archived.join("installer.msi")).unwrap(),
+            std::fs::read_to_string(archived.join("demo-1.0.3.msi")).unwrap(),
             "msi"
         );
         assert_eq!(
@@ -940,13 +1379,18 @@ mod tests {
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("MlaGIT/").count(), 1);
 
+        std::fs::write(archived.join("stale-old-name.exe"), "old").unwrap();
         archive_artifacts(
             dir.path(),
             Some("1.0.3"),
-            &[artifact.to_string_lossy().into_owned()],
+            &[ReleaseAsset {
+                path: artifact,
+                name: "demo-1.0.3.msi".to_string(),
+            }],
             "again",
         )
         .unwrap();
+        assert!(!archived.join("stale-old-name.exe").exists());
         let exclude =
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("MlaGIT/").count(), 1);

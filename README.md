@@ -54,10 +54,30 @@ En la página principal (**Resumen**) de cada proyecto:
   Cloudflare abre su panel para el despliegue manual.
 - **Apps de escritorio y móviles** (Tauri, Electron, Capacitor, Expo, React
   Native, Flutter): versión editable, **Compilar vX** con el comando adecuado
-  (Electron usa `make`/`dist`; Flutter elige el target nativo; Tauri
-  `tauri build`) y **Publicar vX en GitHub**, que crea el tag y la release en la
-  branch actual y **sube los instaladores del último build** (MSI/EXE y `.sig`
-  solo si firmaste).
+  (Electron usa `make`/`dist`; Tauri `tauri build`; Capacitor/RN ejecutan
+  Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`) y
+  **Publicar vX en GitHub**, que crea el tag y la release en la branch actual y
+  **sube los archivos del último build** con el nombre del proyecto:
+  `MiApp-1.0.3.exe`, `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig` y `latest.json` para
+  Tauri; `MiApp-1.0.3.apk` para móvil.
+
+### Artefactos del release
+
+Cada build se renombra antes de archivarse y subirse:
+
+| Proyecto | Archivos |
+|---|---|
+| Tauri | `MiApp-1.0.3.exe` (NSIS), `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig` (actualizador) y `latest.json` |
+| Capacitor / React Native / Expo | `MiApp-1.0.3.apk` |
+| Flutter (con `android/`) | `MiApp-1.0.3.apk` |
+| Electron | instaladores de `dist/`/`release/` renombrados |
+
+`latest.json` solo se genera si el build de Tauri está firmado; contiene la
+firma y la URL de descarga que usa el actualizador. Si el proyecto Android tiene
+`signingConfigs`, se compila `assembleRelease`; si no, `assembleDebug` (APK
+instalable). Los APK se buscan en
+`android/app/build/outputs/apk/{release,debug}` y
+`build/app/outputs/flutter-apk`.
 
 La cabecera muestra el framework detectado (con su logo oficial) y accesos
 directos para abrir la carpeta y el repositorio. Debajo, **Última publicada**

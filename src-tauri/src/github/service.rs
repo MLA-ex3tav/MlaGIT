@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
@@ -6,6 +5,7 @@ use crate::domain::github_api::{
     CreatePullRequest, CreateRelease, PublishedRelease, PullRequestDetail, PullRequestSummary,
     ReleaseInfo, WorkflowRun,
 };
+use crate::domain::publish::ReleaseAsset;
 use crate::projects::ProjectRepo;
 use crate::secrets::{SecretStore, GITHUB_PAT};
 
@@ -128,7 +128,7 @@ impl GithubService {
         tag: &str,
         name: &str,
         target_commitish: Option<&str>,
-        artifacts: &[PathBuf],
+        assets: &[ReleaseAsset],
     ) -> AppResult<PublishedRelease> {
         let project = self
             .repo
@@ -142,23 +142,50 @@ impl GithubService {
             .publish_release_with_upload_url(&pat, &owner, &repo, tag, name, target)
             .await?;
 
+        let mut uploads = assets.to_vec();
+        let mut temp_manifest = None;
+
+        if let Some((file_name, bytes)) =
+            crate::publish::latest_manifest(tag, &owner, &repo, assets)
+        {
+            let path = std::env::temp_dir().join(format!(
+                "mlagit-{}-{file_name}",
+                uuid::Uuid::new_v4()
+            ));
+            if let Err(error) = std::fs::write(&path, bytes) {
+                return Err(AppError::new(
+                    ErrorCode::Io,
+                    "no se pudo preparar latest.json",
+                )
+                .with_details(error.to_string()));
+            }
+            uploads.push(ReleaseAsset {
+                path: path.clone(),
+                name: file_name,
+            });
+            temp_manifest = Some(path);
+        }
+
         let mut uploaded = Vec::new();
         let mut errors = Vec::new();
 
         if let Some(upload_url) = upload_url {
-            for artifact in artifacts {
-                match self.client.upload_asset(&pat, &upload_url, artifact).await {
-                    Ok(asset) => uploaded.push(asset),
+            for asset in &uploads {
+                match self
+                    .client
+                    .upload_asset(&pat, &upload_url, &asset.path, &asset.name)
+                    .await
+                {
+                    Ok(name) => uploaded.push(name),
                     Err(error) => {
-                        let label = artifact
-                            .file_name()
-                            .and_then(|value| value.to_str())
-                            .unwrap_or("archivo")
-                            .to_string();
-                        errors.push(format!("{label}: {}", error.message));
+                        errors.push(format!("{}: {}", asset.name, error.message));
                     }
                 }
             }
+        }
+
+        if let Some(path) = temp_manifest {
+            let _ = std::fs::remove_file(path);
         }
 
         Ok(PublishedRelease {

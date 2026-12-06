@@ -375,6 +375,14 @@ export function PublishPanel({ project }: { project: Project }) {
             </span>
           </p>
 
+          {["capacitor", "expo", "react-native", "flutter"].includes(
+            info.data?.kind ?? "",
+          ) ? (
+            <p className="text-xs text-muted-foreground">
+              {strings.publish.mobileHint}
+            </p>
+          ) : null}
+
           {info.data?.version &&
           version.trim() &&
           info.data.version !== version.trim().replace(/^v/i, "") ? (

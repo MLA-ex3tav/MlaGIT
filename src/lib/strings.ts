@@ -248,7 +248,7 @@ export const strings = {
     major: "Mayor",
     signingTitle: "Firma de actualizaciones (opcional)",
     signingRequired:
-      "Sin clave, el build se genera sin artefactos de updater; los instaladores (MSI/EXE) se crean igual. Si tienes la clave privada de Tauri, pégala aquí.",
+      "Sin clave, el build se genera sin .sig ni latest.json (los instaladores MSI/EXE se crean igual). Si tienes la clave privada de Tauri, pégala aquí para que el release incluya la firma y el manifiesto del actualizador.",
     signingHint:
       "Si no la tienes, puedes generar una con `npm run tauri signer generate` y actualizar la pubkey del proyecto.",
     signingConfigured: "Clave de firma configurada en el keychain.",
@@ -257,7 +257,9 @@ export const strings = {
     saveSigning: "Guardar clave",
     removeSigning: "Quitar clave",
     signingSaved: "Clave de firma guardada.",
-    artifacts: "Instaladores",
+    artifacts: "Archivos",
+    mobileHint:
+      "App móvil: la compilación genera un APK y lo archiva para subirlo al release.",
     uploaded: "Archivos subidos a GitHub",
     savedTo: "Guardado en",
     openFolder: "Abrir carpeta",

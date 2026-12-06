@@ -596,8 +596,10 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   planas para reducir recuadros. Feedback: barra de progreso global, estados de
   carga por sección y notificaciones de error deduplicadas. Builds Tauri con
   updater: si hay clave privada se firma; si no, se compila sin artefactos de
-  updater. "Publicar en GitHub" sube los instaladores del último build. Cada
-  compilación se archiva en `MlaGIT/<versión>/` (instaladores, log y manifiesto)
+  updater. "Publicar en GitHub" sube los archivos del último build con el
+  nombre `Proyecto-<versión>.<ext>`: MSI/EXE, `.sig` y `latest.json` en Tauri,
+  y `.apk` en proyectos móviles (Capacitor, React Native, Expo, Flutter). Cada
+  compilación se archiva en `MlaGIT/<versión>/` (archivos, log y manifiesto)
   y esa carpeta se excluye de git. La UI muestra la última versión publicada y
   la última compilada.
 - Sin backend, sin telemetría, sin cuentas propias.

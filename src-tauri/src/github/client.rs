@@ -541,18 +541,22 @@ impl GithubClient {
         ))
     }
 
-    /// Uploads a file to a release asset URL (`...{?name,label}`).
+    /// Uploads a file to a release asset URL (`...{?name,label}`) under an
+    /// explicit asset name.
     pub async fn upload_asset(
         &self,
         pat: &str,
         upload_url: &str,
         file: &Path,
+        name: &str,
     ) -> AppResult<String> {
-        let name = file
-            .file_name()
-            .and_then(|value| value.to_str())
-            .unwrap_or("asset")
-            .to_string();
+        let name = name.trim().replace(['/', '\\'], "-");
+        if name.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::Config,
+                "nombre de archivo inválido para GitHub",
+            ));
+        }
         let size = std::fs::metadata(file)?.len();
         if size > 200 * 1024 * 1024 {
             return Err(AppError::new(
@@ -623,7 +627,7 @@ impl GithubClient {
                     .and_then(|name| name.as_str())
                     .map(str::to_string)
             })
-            .unwrap_or(name))
+            .unwrap_or_else(|| name.to_string()))
     }
 }
 
@@ -1049,7 +1053,7 @@ mod tests {
             server.uri()
         );
         let name = client(&server)
-            .upload_asset("pat", &upload_url, &file)
+            .upload_asset("pat", &upload_url, &file, "demo-1.0.0.msi")
             .await
             .unwrap();
         assert_eq!(name, "app_1.0.0_x64.msi");

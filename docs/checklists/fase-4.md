@@ -9,11 +9,14 @@
 - [ ] `MlaGIT/` aparece en `.git/info/exclude` y no ensucia `git status`.
 - [ ] Un proyecto Tauri con `createUpdaterArtifacts` compila **sin clave** y
       genera los instaladores (sin `.sig`).
-- [ ] Con la clave configurada, el build genera también los `.sig` y el release
-      los sube.
-- [ ] "Publicar en GitHub" crea el release y sube los instaladores del último
-      build (MSI/EXE), sin mezclar versiones anteriores.
-- [ ] La lista de instaladores del build aparece en Publicar.
+- [ ] Con la clave configurada, el build genera también los `.sig` y el
+      `latest.json` del actualizador, y el release los sube.
+- [ ] "Publicar en GitHub" crea el release y sube los archivos del último
+      build con el nombre `Proyecto-<versión>.<ext>`, sin mezclar versiones.
+- [ ] Un proyecto Capacitor/RN/Flutter con `android/` compila el APK
+      (`assembleDebug` sin firma, `assembleRelease` con `signingConfigs`).
+- [ ] El APK aparece como `Proyecto-<versión>.apk` y se sube al release.
+- [ ] La lista de archivos del build aparece en Publicar.
 - [ ] Al cargar o ejecutar una acción aparece una barra fina de progreso arriba.
 - [ ] Las secciones muestran "Cargando…" mientras cargan y un error con
       "Reintentar" si fallan.

@@ -30,6 +30,14 @@ pub struct BuildResult {
     pub artifacts_dir: Option<String>,
 }
 
+/// A file that will be uploaded to a GitHub release under `name`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseAsset {
+    pub path: std::path::PathBuf,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderDeployResult {

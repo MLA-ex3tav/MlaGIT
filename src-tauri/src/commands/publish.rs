@@ -7,7 +7,7 @@ use crate::db::queries::list_provider_links;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult, LastVersion};
+use crate::domain::publish::{BuildInfo, BuildResult, LastVersion, ReleaseAsset};
 use crate::publish;
 
 fn build_info(state: &AppState, project_id: &str) -> AppResult<(String, BuildInfo)> {
@@ -140,33 +140,28 @@ pub async fn publish_build(
 
     let mut result = result?;
     if result.success {
-        result.artifacts = publish::find_artifacts(
+        let assets = publish::release_assets(
             &project_path,
+            &info.kind,
             info.version.as_deref(),
             signing_used,
-        )
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
-
-        let json = serde_json::to_string(&result.artifacts)?;
-        state
-            .db
-            .with(|conn| {
-                crate::db::queries::set_setting(
-                    conn,
-                    &artifacts_key(&project_id),
-                    &json,
-                )
-            })?;
+        );
+        let mut stored = assets.clone();
 
         match crate::publish::archive_artifacts(
             &project_path,
             info.version.as_deref(),
-            &result.artifacts,
+            &assets,
             &result.output,
         ) {
             Ok(directory) => {
+                stored = assets
+                    .iter()
+                    .map(|asset| ReleaseAsset {
+                        path: directory.join(&asset.name),
+                        name: asset.name.clone(),
+                    })
+                    .collect();
                 result.artifacts_dir = Some(directory.to_string_lossy().into_owned());
             }
             Err(error) => {
@@ -176,6 +171,16 @@ pub async fn publish_build(
                 ));
             }
         }
+
+        result.artifacts = stored
+            .iter()
+            .map(|asset| asset.path.to_string_lossy().into_owned())
+            .collect();
+
+        let json = serde_json::to_string(&stored)?;
+        state.db.with(|conn| {
+            crate::db::queries::set_setting(conn, &artifacts_key(&project_id), &json)
+        })?;
     }
     Ok(result)
 }
@@ -246,26 +251,26 @@ pub async fn publish_release(
         ));
     }
 
-    let project = state.git_service().project(&project_id)?;
+    let (project_path, info) = build_info(&state, &project_id)?;
     let signing = signing_configured(&state, &project_id)?;
 
     let stored = state.db.with(|conn| {
         crate::db::queries::get_setting(conn, &artifacts_key(&project_id))
     })?;
-    let artifacts: Vec<std::path::PathBuf> = stored
-        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-        .map(|paths| {
-            paths
+    let assets: Vec<ReleaseAsset> = stored
+        .and_then(|raw| serde_json::from_str::<Vec<ReleaseAsset>>(&raw).ok())
+        .map(|assets| {
+            assets
                 .into_iter()
-                .map(std::path::PathBuf::from)
-                .filter(|path| path.exists())
+                .filter(|asset| asset.path.exists())
                 .collect()
         })
-        .filter(|paths: &Vec<std::path::PathBuf>| !paths.is_empty())
+        .filter(|assets: &Vec<ReleaseAsset>| !assets.is_empty())
         .unwrap_or_else(|| {
-            publish::find_artifacts(
-                Path::new(&project.path),
-                Some(&tag),
+            publish::release_assets(
+                Path::new(&project_path),
+                &info.kind,
+                Some(tag.as_str()),
                 signing,
             )
         });
@@ -284,7 +289,7 @@ pub async fn publish_release(
             &tag,
             &tag,
             target.as_deref(),
-            &artifacts,
+            &assets,
         )
         .await
 }
