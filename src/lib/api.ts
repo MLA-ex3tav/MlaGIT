@@ -4,12 +4,19 @@ import type {
   CommitResult,
   CommitSummary,
   ConflictFile,
+  CreatePullRequest_Deserialize,
+  CreateRelease_Deserialize,
   Detection,
   FileDiff,
   GithubConnection,
   MergeResult,
   Project,
   ProjectAdded,
+  PullRequestDetail,
+  PullRequestSummary,
+  RateLimit,
+  ReleaseInfo,
+  WorkflowRun,
   WorktreeStatus,
 } from "@/lib/bindings";
 
@@ -116,4 +123,31 @@ export const api = {
     path: string,
     strategy: "ours" | "theirs",
   ): Promise<null> => commands.gitResolveConflict(projectId, path, strategy),
+
+  githubPulls: (
+    projectId: string,
+    status: "open" | "closed" | "all",
+  ): Promise<PullRequestSummary[]> =>
+    commands.githubPulls(projectId, status),
+  githubPullDetail: (
+    projectId: string,
+    number: number,
+  ): Promise<PullRequestDetail> =>
+    commands.githubPullDetail(projectId, number),
+  githubCreatePull: (
+    projectId: string,
+    input: CreatePullRequest_Deserialize,
+  ): Promise<PullRequestSummary> =>
+    commands.githubCreatePull(projectId, input),
+  githubActions: (projectId: string): Promise<WorkflowRun[]> =>
+    commands.githubActions(projectId, 10),
+  githubReleases: (projectId: string): Promise<ReleaseInfo[]> =>
+    commands.githubReleases(projectId),
+  githubCreateRelease: (
+    projectId: string,
+    input: CreateRelease_Deserialize,
+  ): Promise<ReleaseInfo> =>
+    commands.githubCreateRelease(projectId, input),
+  githubRateLimit: (): Promise<RateLimit | null> =>
+    commands.githubRateLimit(),
 };

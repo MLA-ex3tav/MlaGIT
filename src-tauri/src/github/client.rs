@@ -1,8 +1,16 @@
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use reqwest::{Method, Response};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
+use crate::domain::github_api::{
+    CheckRun, CreatePullRequest, CreateRelease, PullRequestDetail, PullRequestSummary, RateLimit,
+    ReleaseInfo, WorkflowRun,
+};
 
 const API_BASE: &str = "https://api.github.com";
 const USER_AGENT: &str = "MlaGIT/0.1";
@@ -17,9 +25,11 @@ pub struct GithubAccount {
 }
 
 #[derive(Debug, Deserialize)]
-struct UserDto {
+struct AccountDto {
     login: String,
+    #[serde(default)]
     name: Option<String>,
+    #[serde(default)]
     avatar_url: Option<String>,
 }
 
@@ -28,9 +38,101 @@ struct OrgDto {
     login: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct RefDto {
+    #[serde(rename = "ref")]
+    name: String,
+    sha: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PullDto {
+    number: u32,
+    title: String,
+    body: Option<String>,
+    draft: bool,
+    updated_at: String,
+    html_url: String,
+    user: AccountDto,
+    head: RefDto,
+    base: RefDto,
+}
+
+impl From<PullDto> for PullRequestSummary {
+    fn from(pull: PullDto) -> Self {
+        Self {
+            number: pull.number,
+            title: pull.title,
+            author: pull.user.login,
+            head: pull.head.name,
+            base: pull.base.name,
+            draft: pull.draft,
+            updated_at: pull.updated_at,
+            url: pull.html_url,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct CheckRunsDto {
+    #[serde(default)]
+    check_runs: Vec<CheckRunDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CheckRunDto {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    details_url: Option<String>,
+    html_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkflowRunsDto {
+    #[serde(default)]
+    workflow_runs: Vec<WorkflowRunDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkflowRunDto {
+    id: u64,
+    name: String,
+    display_title: Option<String>,
+    status: String,
+    conclusion: Option<String>,
+    head_branch: Option<String>,
+    event: String,
+    created_at: String,
+    html_url: String,
+    run_number: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReleaseDto {
+    tag_name: String,
+    name: Option<String>,
+    draft: bool,
+    prerelease: bool,
+    created_at: String,
+    html_url: String,
+    body: Option<String>,
+}
+
 pub struct GithubClient {
     http: reqwest::Client,
     api: String,
+    rate: Arc<Mutex<Option<RateLimit>>>,
+}
+
+impl Clone for GithubClient {
+    fn clone(&self) -> Self {
+        Self {
+            http: self.http.clone(),
+            api: self.api.clone(),
+            rate: Arc::clone(&self.rate),
+        }
+    }
 }
 
 impl GithubClient {
@@ -50,10 +152,44 @@ impl GithubClient {
         Ok(Self {
             http,
             api: base.trim_end_matches('/').to_string(),
+            rate: Arc::new(Mutex::new(None)),
         })
     }
 
-    async fn send(&self, pat: &str, url: &str) -> AppResult<reqwest::Response> {
+    pub fn rate_limit(&self) -> Option<RateLimit> {
+        self.rate.lock().ok().and_then(|guard| *guard)
+    }
+
+    fn capture_rate_limit(&self, headers: &reqwest::header::HeaderMap) {
+        let read = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<u32>().ok())
+        };
+        let (Some(limit), Some(remaining), Some(reset_at)) = (
+            read("x-ratelimit-limit"),
+            read("x-ratelimit-remaining"),
+            read("x-ratelimit-reset"),
+        ) else {
+            return;
+        };
+        if let Ok(mut slot) = self.rate.lock() {
+            *slot = Some(RateLimit {
+                limit,
+                remaining,
+                reset_at,
+            });
+        }
+    }
+
+    async fn request(
+        &self,
+        method: Method,
+        pat: &str,
+        url: &str,
+        body: Option<Value>,
+    ) -> AppResult<Response> {
         let token = pat.trim();
         if token.is_empty() {
             return Err(AppError::new(
@@ -62,67 +198,52 @@ impl GithubClient {
             ));
         }
 
-        let response = self
+        let mut builder = self
             .http
-            .get(url)
+            .request(method, url)
             .header("authorization", format!("Bearer {token}"))
             .header("accept", "application/vnd.github+json")
-            .header("x-github-api-version", "2022-11-28")
-            .send()
-            .await
-            .map_err(|err| {
-                AppError::new(ErrorCode::Network, "no se pudo contactar a GitHub")
-                    .retryable()
-                    .with_details(err.to_string())
-            })?;
+            .header("x-github-api-version", "2022-11-28");
+        if let Some(body) = body {
+            builder = builder.json(&body);
+        }
+
+        let response = builder.send().await.map_err(|err| {
+            AppError::new(ErrorCode::Network, "no se pudo contactar a GitHub")
+                .retryable()
+                .with_details(err.to_string())
+        })?;
+
+        self.capture_rate_limit(response.headers());
 
         if response.status().is_success() {
             return Ok(response);
         }
 
-        let status = response.status();
+        let status = response.status().as_u16();
         let remaining = response
             .headers()
             .get("x-ratelimit-remaining")
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_string();
-        let body = response.text().await.unwrap_or_default();
-        let details = body.chars().take(400).collect::<String>();
+        let details = response
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(400)
+            .collect::<String>();
 
-        let error = match status.as_u16() {
-            401 => AppError::new(ErrorCode::AuthInvalid, "token de GitHub inválido o expirado"),
-            403 if remaining == "0" => {
-                AppError::new(ErrorCode::RateLimited, "límite de la API de GitHub alcanzado")
-                    .retryable()
-            }
-            403 => AppError::new(
-                ErrorCode::AuthInvalid,
-                "GitHub rechazó el token (permisos insuficientes)",
-            ),
-            404 => AppError::new(ErrorCode::NotFound, "recurso de GitHub no encontrado"),
-            429 => AppError::new(
-                ErrorCode::RateLimited,
-                "demasiadas peticiones a GitHub",
-            )
-            .retryable(),
-            code if code >= 500 => {
-                AppError::new(ErrorCode::Network, "GitHub no está disponible").retryable()
-            }
-            _ => AppError::new(
-                ErrorCode::Config,
-                format!("respuesta inesperada de GitHub ({status})"),
-            ),
-        };
-        Err(error.with_details(details))
+        Err(api_error(status, &remaining, details))
     }
 
-    async fn get_json<T: serde::de::DeserializeOwned>(
+    async fn get_json<T: DeserializeOwned>(
         &self,
         pat: &str,
         url: &str,
     ) -> AppResult<(T, Option<String>)> {
-        let response = self.send(pat, url).await?;
+        let response = self.request(Method::GET, pat, url, None).await?;
         let next = response
             .headers()
             .get("link")
@@ -140,9 +261,31 @@ impl GithubClient {
         Ok((parsed, next))
     }
 
+    async fn get_single<T: DeserializeOwned>(&self, pat: &str, url: &str) -> AppResult<T> {
+        Ok(self.get_json(pat, url).await?.0)
+    }
+
+    async fn post_json<T: DeserializeOwned>(
+        &self,
+        pat: &str,
+        url: &str,
+        body: Value,
+    ) -> AppResult<T> {
+        let response = self.request(Method::POST, pat, url, Some(body)).await?;
+        let text = response.text().await.map_err(|err| {
+            AppError::new(ErrorCode::Network, "respuesta de GitHub incompleta")
+                .retryable()
+                .with_details(err.to_string())
+        })?;
+        serde_json::from_str::<T>(&text).map_err(|err| {
+            AppError::new(ErrorCode::Network, "respuesta de GitHub inválida")
+                .with_details(err.to_string())
+        })
+    }
+
     pub async fn verify_token(&self, pat: &str) -> AppResult<GithubAccount> {
         let url = format!("{}/user", self.api);
-        let (user, _) = self.get_json::<UserDto>(pat, &url).await?;
+        let user: AccountDto = self.get_single(pat, &url).await?;
         Ok(GithubAccount {
             login: user.login,
             name: user.name,
@@ -168,6 +311,206 @@ impl GithubClient {
         owners.dedup();
         Ok(owners)
     }
+
+    pub async fn pulls(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        state: &str,
+    ) -> AppResult<Vec<PullRequestSummary>> {
+        let state = match state {
+            "closed" => "closed",
+            "all" => "all",
+            _ => "open",
+        };
+        let url = format!(
+            "{}/repos/{owner}/{repo}/pulls?state={state}&per_page=50",
+            self.api
+        );
+        let pulls: Vec<PullDto> = self.get_single(pat, &url).await?;
+        Ok(pulls.into_iter().map(PullRequestSummary::from).collect())
+    }
+
+    pub async fn pull_detail(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        number: u32,
+    ) -> AppResult<PullRequestDetail> {
+        let url = format!("{}/repos/{owner}/{repo}/pulls/{number}", self.api);
+        let pull: PullDto = self.get_single(pat, &url).await?;
+
+        let checks_url = format!(
+            "{}/repos/{owner}/{repo}/commits/{}/check-runs?per_page=100",
+            self.api, pull.head.sha
+        );
+        let checks = self
+            .get_single::<CheckRunsDto>(pat, &checks_url)
+            .await
+            .map(|response| {
+                response
+                    .check_runs
+                    .into_iter()
+                    .map(|check| CheckRun {
+                        name: check.name,
+                        status: check.status,
+                        conclusion: check.conclusion,
+                        details_url: check.details_url,
+                        html_url: check.html_url,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        Ok(PullRequestDetail {
+            number: pull.number,
+            title: pull.title.clone(),
+            body: pull.body.clone(),
+            author: pull.user.login.clone(),
+            head: pull.head.name.clone(),
+            base: pull.base.name.clone(),
+            draft: pull.draft,
+            updated_at: pull.updated_at.clone(),
+            url: pull.html_url.clone(),
+            checks,
+        })
+    }
+
+    pub async fn create_pull(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        input: &CreatePullRequest,
+    ) -> AppResult<PullRequestSummary> {
+        let url = format!("{}/repos/{owner}/{repo}/pulls", self.api);
+        let body = json!({
+            "title": input.title,
+            "body": input.body,
+            "head": input.head,
+            "base": input.base,
+            "draft": input.draft,
+        });
+        let pull: PullDto = self.post_json(pat, &url, body).await?;
+        Ok(pull.into())
+    }
+
+    pub async fn actions(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        limit: u32,
+    ) -> AppResult<Vec<WorkflowRun>> {
+        let limit = limit.clamp(1, 50);
+        let url = format!(
+            "{}/repos/{owner}/{repo}/actions/runs?per_page={limit}",
+            self.api
+        );
+        let runs: WorkflowRunsDto = self.get_single(pat, &url).await?;
+        Ok(runs
+            .workflow_runs
+            .into_iter()
+            .map(|run| WorkflowRun {
+                id: run.id.to_string(),
+                title: run.display_title.unwrap_or_else(|| run.name.clone()),
+                name: run.name,
+                status: run.status,
+                conclusion: run.conclusion,
+                branch: run.head_branch,
+                event: run.event,
+                created_at: run.created_at,
+                url: run.html_url,
+                number: run.run_number,
+            })
+            .collect())
+    }
+
+    pub async fn releases(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+    ) -> AppResult<Vec<ReleaseInfo>> {
+        let url = format!(
+            "{}/repos/{owner}/{repo}/releases?per_page=20",
+            self.api
+        );
+        let releases: Vec<ReleaseDto> = self.get_single(pat, &url).await?;
+        Ok(releases
+            .into_iter()
+            .map(|release| ReleaseInfo {
+                tag: release.tag_name,
+                name: release.name,
+                draft: release.draft,
+                prerelease: release.prerelease,
+                created_at: release.created_at,
+                url: release.html_url,
+                body: release.body,
+            })
+            .collect())
+    }
+
+    pub async fn create_release(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        input: &CreateRelease,
+    ) -> AppResult<ReleaseInfo> {
+        let url = format!("{}/repos/{owner}/{repo}/releases", self.api);
+        let body = json!({
+            "tag_name": input.tag,
+            "name": input.name,
+            "body": input.body,
+            "draft": input.draft,
+            "prerelease": false,
+        });
+        let release: ReleaseDto = self.post_json(pat, &url, body).await?;
+        Ok(ReleaseInfo {
+            tag: release.tag_name,
+            name: release.name,
+            draft: release.draft,
+            prerelease: release.prerelease,
+            created_at: release.created_at,
+            url: release.html_url,
+            body: release.body,
+        })
+    }
+}
+
+fn api_error(status: u16, remaining: &str, details: String) -> AppError {
+    let error = match status {
+        401 => AppError::new(ErrorCode::AuthInvalid, "token de GitHub inválido o expirado"),
+        403 if remaining == "0" => {
+            AppError::new(ErrorCode::RateLimited, "límite de la API de GitHub alcanzado")
+                .retryable()
+        }
+        403 => AppError::new(
+            ErrorCode::AuthInvalid,
+            "GitHub rechazó el token (permisos insuficientes)",
+        ),
+        404 => AppError::new(ErrorCode::NotFound, "recurso de GitHub no encontrado"),
+        422 => AppError::new(
+            ErrorCode::Config,
+            "GitHub rechazó la petición (datos inválidos)",
+        ),
+        429 => AppError::new(
+            ErrorCode::RateLimited,
+            "demasiadas peticiones a GitHub",
+        )
+        .retryable(),
+        code if code >= 500 => {
+            AppError::new(ErrorCode::Network, "GitHub no está disponible").retryable()
+        }
+        _ => AppError::new(
+            ErrorCode::Config,
+            format!("respuesta inesperada de GitHub ({status})"),
+        ),
+    };
+    error.with_details(details)
 }
 
 fn next_link(header: &str) -> Option<String> {
@@ -185,11 +528,25 @@ fn next_link(header: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{body_json, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn client(server: &MockServer) -> GithubClient {
         GithubClient::with_api_base(&server.uri()).unwrap()
+    }
+
+    fn pull_json(number: u32) -> Value {
+        json!({
+            "number": number,
+            "title": "Add feature",
+            "body": "Detalles",
+            "draft": false,
+            "updated_at": "2026-12-01T10:00:00Z",
+            "html_url": format!("https://github.com/mla/demo/pull/{number}"),
+            "user": { "login": "mla" },
+            "head": { "ref": "feature", "sha": "abc123" },
+            "base": { "ref": "main", "sha": "def456" }
+        })
     }
 
     #[tokio::test]
@@ -197,7 +554,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/user"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "login": "mla",
                 "name": "MLA",
                 "avatar_url": null
@@ -231,7 +588,7 @@ mod tests {
 
         Mock::given(method("GET"))
             .and(path("/user/orgs-page-2"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
                 {"login": "OrgA"},
                 {"login": "OrgB"}
             ])))
@@ -243,7 +600,7 @@ mod tests {
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("link", format!("<{page_two}>; rel=\"next\"").as_str())
-                    .set_body_json(serde_json::json!([{"login": "OrgA"}])),
+                    .set_body_json(json!([{"login": "OrgA"}])),
             )
             .mount(&server)
             .await;
@@ -274,5 +631,226 @@ mod tests {
             Some("https://api.github.com/user/orgs?page=2")
         );
         assert_eq!(next_link("<x>; rel=\"prev\""), None);
+    }
+
+    #[tokio::test]
+    async fn lists_open_pulls() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/pulls"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([pull_json(12)])))
+            .mount(&server)
+            .await;
+
+        let pulls = client(&server)
+            .pulls("pat", "mla", "demo", "open")
+            .await
+            .unwrap();
+        assert_eq!(pulls.len(), 1);
+        assert_eq!(pulls[0].number, 12);
+        assert_eq!(pulls[0].head, "feature");
+        assert_eq!(pulls[0].author, "mla");
+        assert!(!pulls[0].draft);
+    }
+
+    #[tokio::test]
+    async fn pull_detail_includes_checks() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/pulls/12"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(pull_json(12)))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/commits/abc123/check-runs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "total_count": 1,
+                "check_runs": [{
+                    "name": "build",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "details_url": "https://ci.example/1",
+                    "html_url": "https://github.com/mla/demo/runs/1"
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        let detail = client(&server)
+            .pull_detail("pat", "mla", "demo", 12)
+            .await
+            .unwrap();
+        assert_eq!(detail.checks.len(), 1);
+        assert_eq!(detail.checks[0].name, "build");
+        assert_eq!(detail.checks[0].conclusion.as_deref(), Some("success"));
+    }
+
+    #[tokio::test]
+    async fn pull_detail_survives_missing_checks() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/pulls/12"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(pull_json(12)))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/commits/abc123/check-runs"))
+            .respond_with(ResponseTemplate::new(403).set_body_string("no permission"))
+            .mount(&server)
+            .await;
+
+        let detail = client(&server)
+            .pull_detail("pat", "mla", "demo", 12)
+            .await
+            .unwrap();
+        assert!(detail.checks.is_empty());
+        assert_eq!(detail.title, "Add feature");
+    }
+
+    #[tokio::test]
+    async fn creates_pull_with_expected_body() {
+        let server = MockServer::start().await;
+        let response = pull_json(13);
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/pulls"))
+            .and(body_json(json!({
+                "title": "Nueva",
+                "body": "Hola",
+                "head": "feature/x",
+                "base": "main",
+                "draft": true
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(response))
+            .mount(&server)
+            .await;
+
+        let created = client(&server)
+            .create_pull(
+                "pat",
+                "mla",
+                "demo",
+                &CreatePullRequest {
+                    title: "Nueva".to_string(),
+                    body: Some("Hola".to_string()),
+                    head: "feature/x".to_string(),
+                    base: "main".to_string(),
+                    draft: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(created.number, 13);
+    }
+
+    #[tokio::test]
+    async fn lists_actions_and_releases() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/actions/runs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "workflow_runs": [{
+                    "id": 12345678901u64,
+                    "name": "CI",
+                    "display_title": "Fix build",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "head_branch": "main",
+                    "event": "push",
+                    "created_at": "2026-12-01T10:00:00Z",
+                    "html_url": "https://github.com/mla/demo/actions/runs/1",
+                    "run_number": 42
+                }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/releases"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "tag_name": "v1.0.0",
+                "name": "Uno",
+                "draft": false,
+                "prerelease": false,
+                "created_at": "2026-12-01T10:00:00Z",
+                "html_url": "https://github.com/mla/demo/releases/tag/v1.0.0",
+                "body": "Notas"
+            }])))
+            .mount(&server)
+            .await;
+
+        let client = client(&server);
+        let runs = client.actions("pat", "mla", "demo", 10).await.unwrap();
+        assert_eq!(runs[0].id, "12345678901");
+        assert_eq!(runs[0].title, "Fix build");
+        assert_eq!(runs[0].number, 42);
+
+        let releases = client.releases("pat", "mla", "demo").await.unwrap();
+        assert_eq!(releases[0].tag, "v1.0.0");
+        assert_eq!(releases[0].name.as_deref(), Some("Uno"));
+    }
+
+    #[tokio::test]
+    async fn creates_release() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/releases"))
+            .and(body_json(json!({
+                "tag_name": "v2.0.0",
+                "name": "Dos",
+                "body": null,
+                "draft": true,
+                "prerelease": false
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "tag_name": "v2.0.0",
+                "name": "Dos",
+                "draft": true,
+                "prerelease": false,
+                "created_at": "2026-12-01T10:00:00Z",
+                "html_url": "https://github.com/mla/demo/releases/tag/v2.0.0",
+                "body": null
+            })))
+            .mount(&server)
+            .await;
+
+        let release = client(&server)
+            .create_release(
+                "pat",
+                "mla",
+                "demo",
+                &CreateRelease {
+                    tag: "v2.0.0".to_string(),
+                    name: Some("Dos".to_string()),
+                    body: None,
+                    draft: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(release.tag, "v2.0.0");
+        assert!(release.draft);
+    }
+
+    #[tokio::test]
+    async fn captures_rate_limit_headers() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/user"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-ratelimit-limit", "5000")
+                    .insert_header("x-ratelimit-remaining", "4321")
+                    .insert_header("x-ratelimit-reset", "1767225600")
+                    .set_body_json(json!({ "login": "mla" })),
+            )
+            .mount(&server)
+            .await;
+
+        let client = client(&server);
+        assert!(client.rate_limit().is_none());
+        client.verify_token("pat").await.unwrap();
+        let rate = client.rate_limit().unwrap();
+        assert_eq!(rate.limit, 5000);
+        assert_eq!(rate.remaining, 4321);
+        assert_eq!(rate.reset_at, 1767225600);
     }
 }

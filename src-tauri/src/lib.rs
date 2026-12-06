@@ -45,6 +45,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::github::github_connection,
             commands::github::github_allowlist,
             commands::github::github_disconnect,
+            commands::github::github_pulls,
+            commands::github::github_pull_detail,
+            commands::github::github_create_pull,
+            commands::github::github_actions,
+            commands::github::github_releases,
+            commands::github::github_create_release,
+            commands::github::github_rate_limit,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_commit_diff,
@@ -82,6 +89,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::git::ConflictFile>()
         .typ::<domain::git::SyncOutcome>()
         .typ::<domain::git::FileChangeKind>()
+        .typ::<domain::github_api::PullRequestSummary>()
+        .typ::<domain::github_api::PullRequestDetail>()
+        .typ::<domain::github_api::CheckRun>()
+        .typ::<domain::github_api::CreatePullRequest>()
+        .typ::<domain::github_api::WorkflowRun>()
+        .typ::<domain::github_api::ReleaseInfo>()
+        .typ::<domain::github_api::CreateRelease>()
+        .typ::<domain::github_api::RateLimit>()
         .typ::<domain::error::AppError>()
 }
 

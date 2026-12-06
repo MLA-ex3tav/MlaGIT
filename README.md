@@ -3,12 +3,13 @@
 Gestor de escritorio, local-first, para **tus** proyectos: control de versiones
 Git real sobre el disco, operaciones de GitHub y estado de despliegues.
 
-Estado actual: **Fase 1** (Git). Registra proyectos locales y clonados, aplica
-la allowlist de GitHub y detecta Vercel, Firebase, Netlify, Cloudflare,
-Supabase y Fly.io. El ciclo Git diario ya es funcional: status, diff, staging
-por archivo y por hunk, commit/amend, fetch/pull/push, historial, branches,
-merge y resolución básica de conflictos. Las PRs, Actions y el estado de deploy
-llegan en las fases 2–4.
+Estado actual: **Fase 2** (GitHub). Registra proyectos locales y clonados,
+aplica la allowlist de GitHub y detecta Vercel, Firebase, Netlify, Cloudflare,
+Supabase y Fly.io. El ciclo Git diario es funcional (status, diff, staging por
+archivo y hunk, commit/amend, fetch/pull/push, historial, branches, merge y
+conflictos). La pestaña GitHub muestra PRs y checks, Actions, releases y el
+rate limit, y permite crear PRs y releases. Los deploys llegan en las fases
+3–4.
 
 ## Requisitos
 
@@ -54,6 +55,7 @@ npm run tauri build
 - `src-tauri/src/providers/` — detección por archivo para los seis proveedores.
 - `src-tauri/src/projects/` — servicio que orquesta alta, allowlist y detección.
 - `src/features/git/` — workspace del proyecto: Cambios, Historial y Branches.
+- `src/features/github/` — pestaña GitHub: PRs, checks, Actions y releases.
 
 ## Seguridad
 
@@ -85,4 +87,4 @@ npm run tauri build
 
 - Spec de diseño: `docs/superpowers/specs/2026-12-05-mlagit-design.md`
 - Plan de Fase 0: `docs/superpowers/plans/2026-12-06-mlagit-fase-0-base.md`
-- Checklist manual: `docs/checklists/fase-0.md` y `docs/checklists/fase-1.md`
+- Checklist manual: `docs/checklists/fase-0.md`, `fase-1.md` y `fase-2.md`

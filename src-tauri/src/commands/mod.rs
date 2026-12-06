@@ -9,7 +9,7 @@ use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::project::Project;
 use crate::db::ProjectRow;
 use crate::git::GitService;
-use crate::github::GithubClient;
+use crate::github::{GithubClient, GithubService};
 use crate::projects::{ProjectRepo, ProjectService};
 use crate::secrets::SecretStore;
 
@@ -33,6 +33,14 @@ impl AppState {
 
     pub fn git_service(&self) -> GitService {
         GitService::new(ProjectRepo::new(self.db.clone()), self.secrets.clone())
+    }
+
+    pub fn github_service(&self) -> GithubService {
+        GithubService::new(
+            ProjectRepo::new(self.db.clone()),
+            self.secrets.clone(),
+            self.github.clone(),
+        )
     }
 
     pub fn allowlist(&self) -> Vec<String> {

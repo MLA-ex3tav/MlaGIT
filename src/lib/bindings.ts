@@ -16,6 +16,13 @@ export const commands = {
 	githubConnection: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection | null>("github_connection", undefined, options),
 	githubAllowlist: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("github_allowlist", undefined, options),
 	githubDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<null>("github_disconnect", undefined, options),
+	githubPulls: (projectId: string, status: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRequestSummary[]>("github_pulls", { projectId, status }, options),
+	githubPullDetail: (projectId: string, number: number, options?: InvokeOptions) => __TAURI_INVOKE<PullRequestDetail_Serialize>("github_pull_detail", { projectId, number }, options),
+	githubCreatePull: (projectId: string, input: CreatePullRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PullRequestSummary>("github_create_pull", { projectId, input }, options),
+	githubActions: (projectId: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowRun_Serialize[]>("github_actions", { projectId, limit }, options),
+	githubReleases: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize[]>("github_releases", { projectId }, options),
+	githubCreateRelease: (projectId: string, input: CreateRelease_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize>("github_create_release", { projectId, input }, options),
+	githubRateLimit: (options?: InvokeOptions) => __TAURI_INVOKE<RateLimit | null>("github_rate_limit", undefined, options),
 	gitStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorktreeStatus_Serialize>("git_status", { projectId }, options),
 	gitDiff: (projectId: string, staged: boolean, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_diff", { projectId, staged, path }, options),
 	gitCommitDiff: (projectId: string, sha: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_commit_diff", { projectId, sha, path }, options),
@@ -74,6 +81,24 @@ export type BranchInfo_Serialize = {
 	upstream: string | null,
 };
 
+export type CheckRun = CheckRun_Serialize | CheckRun_Deserialize;
+
+export type CheckRun_Deserialize = {
+	name: string,
+	status: string,
+	conclusion?: string | null,
+	detailsUrl?: string | null,
+	htmlUrl?: string | null,
+};
+
+export type CheckRun_Serialize = {
+	name: string,
+	status: string,
+	conclusion: string | null,
+	detailsUrl: string | null,
+	htmlUrl: string | null,
+};
+
 export type CommitResult = {
 	sha: string,
 	shortSha: string,
@@ -98,6 +123,40 @@ export type ConflictFile = {
 	hasOurs: boolean,
 	hasTheirs: boolean,
 	hasAncestor: boolean,
+};
+
+export type CreatePullRequest = CreatePullRequest_Serialize | CreatePullRequest_Deserialize;
+
+export type CreatePullRequest_Deserialize = {
+	title: string,
+	body?: string | null,
+	head: string,
+	base: string,
+	draft: boolean,
+};
+
+export type CreatePullRequest_Serialize = {
+	title: string,
+	body: string | null,
+	head: string,
+	base: string,
+	draft: boolean,
+};
+
+export type CreateRelease = CreateRelease_Serialize | CreateRelease_Deserialize;
+
+export type CreateRelease_Deserialize = {
+	tag: string,
+	name?: string | null,
+	body?: string | null,
+	draft: boolean,
+};
+
+export type CreateRelease_Serialize = {
+	tag: string,
+	name: string | null,
+	body: string | null,
+	draft: boolean,
 };
 
 export type Detection = Detection_Serialize | Detection_Deserialize;
@@ -251,7 +310,102 @@ export type Project_Serialize = {
 
 export type ProviderId = "vercel" | "firebase" | "netlify" | "cloudflare" | "supabase" | "fly";
 
+export type PullRequestDetail = PullRequestDetail_Serialize | PullRequestDetail_Deserialize;
+
+export type PullRequestDetail_Deserialize = {
+	number: number,
+	title: string,
+	body?: string | null,
+	author: string,
+	head: string,
+	base: string,
+	draft: boolean,
+	updatedAt: string,
+	url: string,
+	checks: CheckRun_Deserialize[],
+};
+
+export type PullRequestDetail_Serialize = {
+	number: number,
+	title: string,
+	body: string | null,
+	author: string,
+	head: string,
+	base: string,
+	draft: boolean,
+	updatedAt: string,
+	url: string,
+	checks: CheckRun_Serialize[],
+};
+
+export type PullRequestSummary = {
+	number: number,
+	title: string,
+	author: string,
+	head: string,
+	base: string,
+	draft: boolean,
+	updatedAt: string,
+	url: string,
+};
+
+export type RateLimit = {
+	limit: number,
+	remaining: number,
+	resetAt: number,
+};
+
+export type ReleaseInfo = ReleaseInfo_Serialize | ReleaseInfo_Deserialize;
+
+export type ReleaseInfo_Deserialize = {
+	tag: string,
+	name?: string | null,
+	draft: boolean,
+	prerelease: boolean,
+	createdAt: string,
+	url: string,
+	body?: string | null,
+};
+
+export type ReleaseInfo_Serialize = {
+	tag: string,
+	name: string | null,
+	draft: boolean,
+	prerelease: boolean,
+	createdAt: string,
+	url: string,
+	body: string | null,
+};
+
 export type SyncOutcome = "up-to-date" | "fast-forward" | "merged" | "conflicted";
+
+export type WorkflowRun = WorkflowRun_Serialize | WorkflowRun_Deserialize;
+
+export type WorkflowRun_Deserialize = {
+	id: string,
+	name: string,
+	title: string,
+	status: string,
+	conclusion?: string | null,
+	branch?: string | null,
+	event: string,
+	createdAt: string,
+	url: string,
+	number: number,
+};
+
+export type WorkflowRun_Serialize = {
+	id: string,
+	name: string,
+	title: string,
+	status: string,
+	conclusion: string | null,
+	branch: string | null,
+	event: string,
+	createdAt: string,
+	url: string,
+	number: number,
+};
 
 export type WorktreeStatus = WorktreeStatus_Serialize | WorktreeStatus_Deserialize;
 

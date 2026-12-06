@@ -3,6 +3,10 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::AppState;
 use crate::domain::error::AppResult;
+use crate::domain::github_api::{
+    CreatePullRequest, CreateRelease, PullRequestDetail, PullRequestSummary, RateLimit, ReleaseInfo,
+    WorkflowRun,
+};
 use crate::secrets::{GITHUB_LOGIN, GITHUB_PAT};
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -55,4 +59,75 @@ pub fn github_disconnect(app: AppHandle, state: State<'_, AppState>) -> AppResul
     state.save_allowlist(&[])?;
     let _ = app.emit("github://disconnected", ());
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_pulls(
+    state: State<'_, AppState>,
+    project_id: String,
+    status: String,
+) -> AppResult<Vec<PullRequestSummary>> {
+    state.github_service().pulls(&project_id, &status).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_pull_detail(
+    state: State<'_, AppState>,
+    project_id: String,
+    number: u32,
+) -> AppResult<PullRequestDetail> {
+    state.github_service().pull_detail(&project_id, number).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_create_pull(
+    state: State<'_, AppState>,
+    project_id: String,
+    input: CreatePullRequest,
+) -> AppResult<PullRequestSummary> {
+    state.github_service().create_pull(&project_id, &input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_actions(
+    state: State<'_, AppState>,
+    project_id: String,
+    limit: Option<u32>,
+) -> AppResult<Vec<WorkflowRun>> {
+    state
+        .github_service()
+        .actions(&project_id, limit.unwrap_or(10))
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_releases(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Vec<ReleaseInfo>> {
+    state.github_service().releases(&project_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_create_release(
+    state: State<'_, AppState>,
+    project_id: String,
+    input: CreateRelease,
+) -> AppResult<ReleaseInfo> {
+    state
+        .github_service()
+        .create_release(&project_id, &input)
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn github_rate_limit(state: State<'_, AppState>) -> Option<RateLimit> {
+    state.github.rate_limit()
 }

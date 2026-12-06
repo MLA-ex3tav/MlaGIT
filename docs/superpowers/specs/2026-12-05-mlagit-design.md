@@ -1,6 +1,6 @@
 # MlaGIT — Diseño técnico v1
 
-Estado: aprobado; Fases 0 y 1 implementadas (2026-12-06), pendiente de checklists manuales.
+Estado: aprobado; Fases 0, 1 y 2 implementadas (2026-12-06), pendiente de checklists manuales.
 Fecha: 2026-12-05
 
 ## 1. Resumen

@@ -14,14 +14,16 @@ import { cn } from "@/lib/utils";
 import { BranchesTab } from "./BranchesTab";
 import { ChangesTab } from "./ChangesTab";
 import { HistoryTab } from "./HistoryTab";
+import { GithubTab } from "@/features/github/GithubTab";
 
-type TabId = "overview" | "changes" | "history" | "branches";
+type TabId = "overview" | "changes" | "history" | "branches" | "github";
 
 const tabs: Array<{ id: TabId; label: string }> = [
   { id: "overview", label: strings.tabs.overview },
   { id: "changes", label: strings.tabs.changes },
   { id: "history", label: strings.tabs.history },
   { id: "branches", label: strings.tabs.branches },
+  { id: "github", label: strings.tabs.github },
 ];
 
 export function ProjectWorkspace({
@@ -97,6 +99,7 @@ export function ProjectWorkspace({
         {tab === "changes" ? <ChangesTab project={project} /> : null}
         {tab === "history" ? <HistoryTab project={project} /> : null}
         {tab === "branches" ? <BranchesTab project={project} /> : null}
+        {tab === "github" ? <GithubTab project={project} /> : null}
       </div>
     </section>
   );
