@@ -45,17 +45,16 @@ npm run tauri build
 
 ## Publicar
 
-La pestaña **Publicar** detecta la versión y el comando de compilación del
-proyecto:
+En la página principal (**Resumen**) de cada proyecto:
 
-- **Compilar**: ejecuta `npm/pnpm/yarn/bun run build`, `npm run tauri build` o
-  `cargo build --release` según el proyecto, y muestra la salida y el resultado.
-- **Apps de escritorio**: botón **Publicar vX en GitHub** que crea el tag y la
-  release en el repo vinculado.
 - **Proyectos web** (Vercel/Netlify/Cloudflare detectados): solo aparecen los
-  botones de despliegue. Vercel relanza el último deployment con el último
-  commit, Netlify lanza un build y Cloudflare abre su panel para el despliegue
-  manual.
+  botones de despliegue; no se ofrece compilar porque el proveedor construye en
+  la nube. Vercel relanza el último deployment con el último commit, Netlify
+  lanza un build y Cloudflare abre su panel para el despliegue manual.
+- **Apps de escritorio**: versión editable, **Compilar vX** (ejecuta
+  `npm/pnpm/yarn/bun run build`, `npm run tauri build` o `cargo build --release`
+  y muestra la salida) y **Publicar vX en GitHub**, que crea el tag y la release
+  en la branch actual.
 
 ## Scripts
 

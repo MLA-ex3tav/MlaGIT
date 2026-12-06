@@ -17,7 +17,7 @@ import type {
 import { providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
 
-export function PublishTab({ project }: { project: Project }) {
+export function PublishPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const info = useQuery({
     queryKey: ["publish", project.id],
@@ -75,43 +75,107 @@ export function PublishTab({ project }: { project: Project }) {
     onError: (error) => toast.error(toAppError(error).message),
   });
 
+  const isWeb = info.data?.isWeb ?? false;
   const versionLabel = version.trim() ? ` v${version.trim()}` : "";
+  const canBuild = Boolean(info.data?.buildCommand);
 
   return (
-    <div className="h-full overflow-auto p-6">
-      <div className="mx-auto max-w-3xl space-y-4">
-        <section className="space-y-3 rounded-lg border p-4">
-          <div className="flex flex-wrap items-end gap-3">
+    <section className="space-y-3 rounded-lg border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">
+          {isWeb ? strings.publish.deployTitle : strings.publish.title}
+        </h3>
+        {info.data?.kind ? (
+          <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+            {info.data.kind}
+          </span>
+        ) : null}
+      </div>
+
+      {isWeb ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {strings.publish.deployHint}
+          </p>
+
+          {info.data && info.data.webProviders.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {strings.publish.noWebProvider}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {info.data?.webProviders.map((providerId) => (
+                <Button
+                  key={providerId}
+                  onClick={() => deploy.mutate(providerId)}
+                  disabled={deploy.isPending}
+                >
+                  {strings.publish.deployIn} {providerLabels[providerId]}
+                </Button>
+              ))}
+            </div>
+          )}
+
+          {deployResult ? (
+            <p className="text-sm">
+              {deployResult.message}
+              {deployResult.url ? (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    onClick={() => void openUrl(deployResult.url as string)}
+                  >
+                    {strings.publish.panel}
+                  </button>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
-              <Label htmlFor="publish-version">{strings.publish.version}</Label>
+              <Label htmlFor="publish-version">
+                {strings.publish.version}
+              </Label>
               <Input
                 id="publish-version"
-                className="w-40"
+                className="w-32"
                 value={version}
                 placeholder="1.0.0"
                 onChange={(event) => setVersion(event.target.value)}
               />
             </div>
-            <div className="min-w-0 flex-1 text-xs text-muted-foreground">
-              <p className="truncate">
-                {strings.publish.command}:{" "}
-                <span className="font-mono">
-                  {info.data?.buildCommand ?? "—"}
-                </span>
-              </p>
-              <p>{info.data?.kind ?? ""}</p>
-            </div>
             <Button
+              variant="outline"
               onClick={() => build.mutate()}
-              disabled={build.isPending || !info.data?.buildCommand}
+              disabled={build.isPending || !canBuild}
             >
               {build.isPending
                 ? strings.publish.building
                 : `${strings.publish.build}${versionLabel}`}
             </Button>
+            <Button
+              onClick={() => publishRelease.mutate()}
+              disabled={publishRelease.isPending || !version.trim()}
+            >
+              {publishRelease.isPending
+                ? strings.publish.releasing
+                : `${strings.publish.release}${versionLabel}`}
+            </Button>
           </div>
 
-          {info.data && !info.data.buildCommand ? (
+          <p className="truncate text-xs text-muted-foreground">
+            {strings.publish.command}:{" "}
+            <span className="font-mono">
+              {info.data?.buildCommand ?? "—"}
+            </span>
+          </p>
+
+          {info.data && !canBuild ? (
             <p className="text-sm text-destructive">
               {strings.publish.noCommand}
             </p>
@@ -132,94 +196,26 @@ export function PublishTab({ project }: { project: Project }) {
                 · {(buildResult.durationMs / 1000).toFixed(1)}s · exit{" "}
                 {buildResult.exitCode ?? "?"}
               </p>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-xs">
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-xs">
                 {buildResult.output || "—"}
               </pre>
             </div>
           ) : null}
-        </section>
 
-        {info.data?.isWeb ? (
-          <section className="space-y-3 rounded-lg border p-4">
-            <div>
-              <h3 className="text-sm font-medium">
-                {strings.publish.deployTitle}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {strings.publish.deployHint}
-              </p>
-            </div>
-
-            {info.data.webProviders.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {strings.publish.noWebProvider}
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {info.data.webProviders.map((providerId) => (
-                  <Button
-                    key={providerId}
-                    onClick={() => deploy.mutate(providerId)}
-                    disabled={deploy.isPending}
-                  >
-                    {strings.publish.deployIn}{" "}
-                    {providerLabels[providerId]}
-                  </Button>
-                ))}
-              </div>
-            )}
-
-            {deployResult ? (
-              <p className="text-sm">
-                {deployResult.message}
-                {deployResult.url ? (
-                  <>
-                    {" · "}
-                    <button
-                      type="button"
-                      className="underline underline-offset-2"
-                      onClick={() => void openUrl(deployResult.url as string)}
-                    >
-                      {strings.publish.panel}
-                    </button>
-                  </>
-                ) : null}
-              </p>
-            ) : null}
-          </section>
-        ) : (
-          <section className="space-y-3 rounded-lg border p-4">
-            <div>
-              <h3 className="text-sm font-medium">
-                {strings.publish.releaseTitle}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {strings.publish.releaseHint}
-              </p>
-            </div>
-            <Button
-              onClick={() => publishRelease.mutate()}
-              disabled={publishRelease.isPending || !version.trim()}
-            >
-              {publishRelease.isPending
-                ? strings.publish.releasing
-                : `${strings.publish.release}${versionLabel}`}
-            </Button>
-            {release ? (
-              <p className="text-sm">
-                {strings.publish.released} ·{" "}
-                <button
-                  type="button"
-                  className="underline underline-offset-2"
-                  onClick={() => void openUrl(release.url)}
-                >
-                  {release.tag}
-                </button>
-              </p>
-            ) : null}
-          </section>
-        )}
-      </div>
-    </div>
+          {release ? (
+            <p className="text-sm">
+              {strings.publish.released} ·{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2"
+                onClick={() => void openUrl(release.url)}
+              >
+                {release.tag}
+              </button>
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }

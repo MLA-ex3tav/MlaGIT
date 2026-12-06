@@ -3,6 +3,7 @@ import { compactPath, providerLabels, repoSegment } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
+import { PublishPanel } from "@/features/publish/PublishPanel";
 import { useDetections } from "@/features/projects/hooks";
 
 function Info({
@@ -39,6 +40,10 @@ export function ProjectOverview({ project }: { project: Project }) {
 
   return (
     <section className="h-full overflow-auto p-6">
+      <div className="mb-6">
+        <PublishPanel project={project} />
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <Info
           label={strings.overview.remote}

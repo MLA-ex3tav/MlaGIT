@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { api } from "@/lib/api";
 import type { Project } from "@/lib/bindings";
 
-import { PublishTab } from "./PublishTab";
+import { PublishPanel } from "./PublishPanel";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
@@ -36,17 +36,17 @@ const project: Project = {
   lastOpenedAt: null,
 };
 
-function renderTab() {
+function renderPanel() {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <PublishTab project={project} />
+      <PublishPanel project={project} />
     </QueryClientProvider>,
   );
 }
 
-describe("PublishTab", () => {
+describe("PublishPanel", () => {
   beforeEach(() => {
     vi.mocked(api.providersDeploy).mockResolvedValue({
       provider: "vercel",
@@ -55,17 +55,24 @@ describe("PublishTab", () => {
       url: "https://demo.vercel.app",
     });
     vi.mocked(api.publishRelease).mockResolvedValue({
-      tag: "v1.2.3",
-      name: "v1.2.3",
+      tag: "v0.2.0",
+      name: "v0.2.0",
       draft: false,
       prerelease: false,
       createdAt: "2026-12-06T00:00:00Z",
-      url: "https://github.com/mla/demo/releases/tag/v1.2.3",
+      url: "https://github.com/mla/demo/releases/tag/v0.2.0",
       body: null,
+    });
+    vi.mocked(api.publishBuild).mockResolvedValue({
+      success: true,
+      command: "npm run build",
+      output: "ok",
+      durationMs: 1200,
+      exitCode: 0,
     });
   });
 
-  it("muestra la versión y despliega en el proveedor web", async () => {
+  it("en un proyecto web solo muestra desplegar, sin compilar", async () => {
     const user = userEvent.setup();
     vi.mocked(api.publishInfo).mockResolvedValue({
       version: "1.2.3",
@@ -75,17 +82,18 @@ describe("PublishTab", () => {
       webProviders: ["vercel"],
     });
 
-    renderTab();
+    renderPanel();
 
-    expect(await screen.findByDisplayValue("1.2.3")).toBeInTheDocument();
     await user.click(
-      screen.getByRole("button", { name: /desplegar en vercel/i }),
+      await screen.findByRole("button", { name: /desplegar en vercel/i }),
     );
-
     expect(api.providersDeploy).toHaveBeenCalledWith("p1", "vercel");
+    expect(
+      screen.queryByRole("button", { name: /compilar/i }),
+    ).not.toBeInTheDocument();
   });
 
-  it("publica la versión en GitHub para apps de escritorio", async () => {
+  it("en escritorio muestra compilar y publicar en GitHub", async () => {
     const user = userEvent.setup();
     vi.mocked(api.publishInfo).mockResolvedValue({
       version: "0.2.0",
@@ -95,13 +103,16 @@ describe("PublishTab", () => {
       webProviders: [],
     });
 
-    renderTab();
+    renderPanel();
 
-    const button = await screen.findByRole("button", {
-      name: /publicar en github v0\.2\.0/i,
-    });
-    await user.click(button);
+    await user.click(
+      await screen.findByRole("button", { name: /compilar v0\.2\.0/i }),
+    );
+    expect(api.publishBuild).toHaveBeenCalledWith("p1");
 
+    await user.click(
+      screen.getByRole("button", { name: /publicar en github v0\.2\.0/i }),
+    );
     expect(api.publishRelease).toHaveBeenCalledWith("p1", "0.2.0");
   });
 });

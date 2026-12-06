@@ -90,7 +90,6 @@ export const strings = {
     branches: "Branches",
     github: "GitHub",
     deploys: "Deploys",
-    publish: "Publicar",
   },
   changes: {
     staged: "Preparados",

@@ -586,7 +586,7 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   `keyring`, `notify`, `tokio`, `tauri-specta`.
 - HTTPS únicamente en v1; una sola ventana con command palette.
 - Polling: 60 s dashboard en foco, 3 min deploys en foco.
-- Publicar (2026-12-06): compilación local con la versión del proyecto, release
-  en GitHub para apps de escritorio y despliegue web (Vercel redespliega el
-  último deploy, Netlify lanza build, Cloudflare abre el panel).
+- Publicar (2026-12-06): en la página principal del proyecto. Los proyectos web
+  solo muestran despliegue (sin compilar); las apps de escritorio compilan con la
+  versión y publican un release en GitHub.
 - Sin backend, sin telemetría, sin cuentas propias.
