@@ -45,6 +45,25 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::github::github_connection,
             commands::github::github_allowlist,
             commands::github::github_disconnect,
+            commands::git::git_status,
+            commands::git::git_diff,
+            commands::git::git_commit_diff,
+            commands::git::git_stage,
+            commands::git::git_unstage,
+            commands::git::git_stage_hunks,
+            commands::git::git_commit,
+            commands::git::git_fetch,
+            commands::git::git_pull,
+            commands::git::git_push,
+            commands::git::git_log,
+            commands::git::git_commit_detail,
+            commands::git::git_branches,
+            commands::git::git_create_branch,
+            commands::git::git_checkout,
+            commands::git::git_delete_branch,
+            commands::git::git_merge,
+            commands::git::git_conflicts,
+            commands::git::git_resolve_conflict,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -54,6 +73,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<commands::projects::ProjectAdded>()
         .typ::<Detection>()
         .typ::<Confidence>()
+        .typ::<domain::git::WorktreeStatus>()
+        .typ::<domain::git::FileDiff>()
+        .typ::<domain::git::CommitSummary>()
+        .typ::<domain::git::BranchInfo>()
+        .typ::<domain::git::MergeResult>()
+        .typ::<domain::git::CommitResult>()
+        .typ::<domain::git::ConflictFile>()
+        .typ::<domain::git::SyncOutcome>()
+        .typ::<domain::git::FileChangeKind>()
         .typ::<domain::error::AppError>()
 }
 

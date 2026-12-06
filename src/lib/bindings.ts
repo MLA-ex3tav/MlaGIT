@@ -16,6 +16,25 @@ export const commands = {
 	githubConnection: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection | null>("github_connection", undefined, options),
 	githubAllowlist: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("github_allowlist", undefined, options),
 	githubDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<null>("github_disconnect", undefined, options),
+	gitStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorktreeStatus_Serialize>("git_status", { projectId }, options),
+	gitDiff: (projectId: string, staged: boolean, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_diff", { projectId, staged, path }, options),
+	gitCommitDiff: (projectId: string, sha: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_commit_diff", { projectId, sha, path }, options),
+	gitStage: (projectId: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stage", { projectId, paths }, options),
+	gitUnstage: (projectId: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_unstage", { projectId, paths }, options),
+	gitStageHunks: (projectId: string, path: string, hunkIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stage_hunks", { projectId, path, hunkIds }, options),
+	gitCommit: (projectId: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CommitResult>("git_commit", { projectId, message, amend }, options),
+	gitFetch: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { projectId }, options),
+	gitPull: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeResult>("git_pull", { projectId }, options),
+	gitPush: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_push", { projectId }, options),
+	gitLog: (projectId: string, limit: number | null, skip: number | null, options?: InvokeOptions) => __TAURI_INVOKE<CommitSummary[]>("git_log", { projectId, limit, skip }, options),
+	gitCommitDetail: (projectId: string, sha: string, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_commit_detail", { projectId, sha }, options),
+	gitBranches: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BranchInfo_Serialize[]>("git_branches", { projectId }, options),
+	gitCreateBranch: (projectId: string, name: string, checkout: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_create_branch", { projectId, name, checkout }, options),
+	gitCheckout: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_checkout", { projectId, name }, options),
+	gitDeleteBranch: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_delete_branch", { projectId, name }, options),
+	gitMerge: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeResult>("git_merge", { projectId, name }, options),
+	gitConflicts: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConflictFile[]>("git_conflicts", { projectId }, options),
+	gitResolveConflict: (projectId: string, path: string, strategy: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve_conflict", { projectId, path, strategy }, options),
 };
 
 /* Types */
@@ -39,7 +58,47 @@ export type AppError_Serialize = {
 	details: string | null,
 };
 
+export type BranchInfo = BranchInfo_Serialize | BranchInfo_Deserialize;
+
+export type BranchInfo_Deserialize = {
+	name: string,
+	isCurrent: boolean,
+	isRemote: boolean,
+	upstream?: string | null,
+};
+
+export type BranchInfo_Serialize = {
+	name: string,
+	isCurrent: boolean,
+	isRemote: boolean,
+	upstream: string | null,
+};
+
+export type CommitResult = {
+	sha: string,
+	shortSha: string,
+	summary: string,
+	filesChanged: number,
+};
+
+export type CommitSummary = {
+	sha: string,
+	shortSha: string,
+	summary: string,
+	authorName: string,
+	authorEmail: string,
+	timestamp: number,
+	parentCount: number,
+};
+
 export type Confidence = "exact" | "name-only";
+
+export type ConflictFile = {
+	path: string,
+	hasOurs: boolean,
+	hasTheirs: boolean,
+	hasAncestor: boolean,
+};
 
 export type Detection = Detection_Serialize | Detection_Deserialize;
 
@@ -59,11 +118,70 @@ export type Detection_Serialize = {
 	confidence: Confidence,
 };
 
+export type DiffHunk = {
+	id: number,
+	header: string,
+	oldStart: number,
+	oldLines: number,
+	newStart: number,
+	newLines: number,
+	lines: DiffLine[],
+};
+
+export type DiffLine = {
+	origin: string,
+	content: string,
+};
+
 /**
  *  Stable, language-agnostic error codes. The frontend switches on these,
  *  never on the human-readable message.
  */
 export type ErrorCode = "GIT_DETACHED" | "GIT_CONFLICT" | "GIT_AUTH" | "GIT_DIRTY_WORKTREE" | "GIT_NOT_REPO" | "AUTH_MISSING" | "AUTH_INVALID" | "RATE_LIMITED" | "NETWORK" | "NOT_FOUND" | "PROJECT_NOT_ALLOWED" | "PROVIDER_RESOLVE_FAILED" | "PROVIDER_UNSUPPORTED" | "IO" | "CONFIG" | "INTERNAL";
+
+export type FileChange = FileChange_Serialize | FileChange_Deserialize;
+
+export type FileChangeKind = "added" | "modified" | "deleted" | "renamed" | "typechange" | "untracked" | "conflicted";
+
+export type FileChange_Deserialize = {
+	path: string,
+	oldPath?: string | null,
+	kind: FileChangeKind,
+	additions: number,
+	deletions: number,
+};
+
+export type FileChange_Serialize = {
+	path: string,
+	oldPath: string | null,
+	kind: FileChangeKind,
+	additions: number,
+	deletions: number,
+};
+
+export type FileDiff = FileDiff_Serialize | FileDiff_Deserialize;
+
+export type FileDiff_Deserialize = {
+	path: string,
+	oldPath?: string | null,
+	kind: FileChangeKind,
+	additions: number,
+	deletions: number,
+	binary: boolean,
+	truncated: boolean,
+	hunks: DiffHunk[],
+};
+
+export type FileDiff_Serialize = {
+	path: string,
+	oldPath: string | null,
+	kind: FileChangeKind,
+	additions: number,
+	deletions: number,
+	binary: boolean,
+	truncated: boolean,
+	hunks: DiffHunk[],
+};
 
 export type GithubAccount = GithubAccount_Serialize | GithubAccount_Deserialize;
 
@@ -82,6 +200,12 @@ export type GithubAccount_Serialize = {
 export type GithubConnection = {
 	login: string,
 	owners: string[],
+};
+
+export type MergeResult = {
+	outcome: SyncOutcome,
+	conflicts: string[],
+	message: string,
 };
 
 /**  A project registered in the app. Path is always canonical. */
@@ -126,3 +250,33 @@ export type Project_Serialize = {
 };
 
 export type ProviderId = "vercel" | "firebase" | "netlify" | "cloudflare" | "supabase" | "fly";
+
+export type SyncOutcome = "up-to-date" | "fast-forward" | "merged" | "conflicted";
+
+export type WorktreeStatus = WorktreeStatus_Serialize | WorktreeStatus_Deserialize;
+
+export type WorktreeStatus_Deserialize = {
+	branch?: string | null,
+	detached: boolean,
+	upstream?: string | null,
+	ahead: number,
+	behind: number,
+	staged: FileChange_Deserialize[],
+	unstaged: FileChange_Deserialize[],
+	untracked: string[],
+	conflicted: string[],
+	clean: boolean,
+};
+
+export type WorktreeStatus_Serialize = {
+	branch: string | null,
+	detached: boolean,
+	upstream: string | null,
+	ahead: number,
+	behind: number,
+	staged: FileChange_Serialize[],
+	unstaged: FileChange_Serialize[],
+	untracked: string[],
+	conflicted: string[],
+	clean: boolean,
+};

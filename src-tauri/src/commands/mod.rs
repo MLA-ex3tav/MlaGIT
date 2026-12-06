@@ -1,4 +1,5 @@
 pub mod github;
+pub mod git;
 pub mod projects;
 
 use std::sync::{Arc, RwLock};
@@ -7,6 +8,7 @@ use crate::db::Db;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::project::Project;
 use crate::db::ProjectRow;
+use crate::git::GitService;
 use crate::github::GithubClient;
 use crate::projects::{ProjectRepo, ProjectService};
 use crate::secrets::SecretStore;
@@ -27,6 +29,10 @@ impl AppState {
             self.allowlist(),
             self.secrets.clone(),
         )
+    }
+
+    pub fn git_service(&self) -> GitService {
+        GitService::new(ProjectRepo::new(self.db.clone()), self.secrets.clone())
     }
 
     pub fn allowlist(&self) -> Vec<String> {
