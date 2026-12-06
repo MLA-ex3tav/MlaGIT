@@ -127,6 +127,13 @@ export const api = {
     path: string,
     strategy: "ours" | "theirs",
   ): Promise<null> => commands.gitResolveConflict(projectId, path, strategy),
+  gitConflictContent: (projectId: string, path: string): Promise<string> =>
+    commands.gitConflictContent(projectId, path),
+  gitResolveConflictManual: (
+    projectId: string,
+    path: string,
+    content: string,
+  ): Promise<null> => commands.gitResolveConflictManual(projectId, path, content),
 
   githubPulls: (
     projectId: string,

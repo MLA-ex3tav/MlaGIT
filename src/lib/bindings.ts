@@ -42,6 +42,8 @@ export const commands = {
 	gitMerge: (projectId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<MergeResult>("git_merge", { projectId, name }, options),
 	gitConflicts: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConflictFile[]>("git_conflicts", { projectId }, options),
 	gitResolveConflict: (projectId: string, path: string, strategy: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve_conflict", { projectId, path, strategy }, options),
+	gitConflictContent: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_conflict_content", { projectId, path }, options),
+	gitResolveConflictManual: (projectId: string, path: string, content: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve_conflict_manual", { projectId, path, content }, options),
 	providersList: (options?: InvokeOptions) => __TAURI_INVOKE<ProviderInfo_Serialize[]>("providers_list", undefined, options),
 	providersSetToken: (providerId: string, token: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_set_token", { providerId, token }, options),
 	providersTest: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_test", { providerId }, options),
@@ -359,7 +361,7 @@ export type ProviderHealth_Serialize = {
 	message: string | null,
 };
 
-export type ProviderId = "vercel" | "firebase" | "netlify" | "cloudflare" | "supabase" | "fly";
+export type ProviderId = "vercel" | "netlify" | "cloudflare" | "supabase" | "fly";
 
 export type ProviderInfo = ProviderInfo_Serialize | ProviderInfo_Deserialize;
 

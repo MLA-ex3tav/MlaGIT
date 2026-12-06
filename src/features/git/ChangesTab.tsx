@@ -9,6 +9,7 @@ import { strings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
 import { DiffView } from "./DiffView";
+import { ConflictEditor } from "./ConflictEditor";
 import { useConflicts, useDiff, useGitAction, useStatus } from "./hooks";
 
 type Selection = { path: string; staged: boolean };
@@ -65,6 +66,7 @@ export function ChangesTab({ project }: { project: Project }) {
   const [selectedHunks, setSelectedHunks] = useState<Set<number>>(new Set());
   const [message, setMessage] = useState("");
   const [amend, setAmend] = useState(false);
+  const [editingConflict, setEditingConflict] = useState<string | null>(null);
 
   const diffQuery = useDiff(
     project.id,
@@ -249,6 +251,13 @@ export function ChangesTab({ project }: { project: Project }) {
                   >
                     {strings.changes.resolveTheirs}
                   </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setEditingConflict(conflict.path)}
+                  >
+                    {strings.changes.editManual}
+                  </Button>
                 </span>
               </li>
             ))}
@@ -417,6 +426,16 @@ export function ChangesTab({ project }: { project: Project }) {
           </div>
         </div>
       </div>
+
+      <ConflictEditor
+        projectId={project.id}
+        path={editingConflict}
+        open={editingConflict !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingConflict(null);
+        }}
+        onResolved={() => setEditingConflict(null)}
+      />
     </section>
   );
 }

@@ -10,7 +10,13 @@ import { strings } from "@/lib/strings";
 
 import { useProviderAction, useProviders } from "./hooks";
 
-const supported: ProviderId[] = ["vercel", "netlify", "cloudflare"];
+const supported: ProviderId[] = [
+  "vercel",
+  "netlify",
+  "cloudflare",
+  "supabase",
+  "fly",
+];
 
 function ProviderRow({
   id,

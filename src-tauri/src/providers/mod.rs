@@ -1,7 +1,6 @@
 pub mod api;
 pub mod cloudflare;
 pub mod detect;
-pub mod firebase;
 pub mod fly;
 pub mod netlify;
 pub mod service;
@@ -15,7 +14,6 @@ pub use service::ProviderService;
 
 pub use cloudflare::Cloudflare;
 pub use detect::{config_files, detect_all, Confidence, Detection, Detector};
-pub use firebase::Firebase;
 pub use fly::Fly;
 pub use netlify::Netlify;
 pub use supabase::Supabase;
@@ -25,7 +23,6 @@ pub use vercel::Vercel;
 pub fn registry() -> Vec<Box<dyn Detector>> {
     vec![
         Box::new(Vercel),
-        Box::new(Firebase),
         Box::new(Netlify),
         Box::new(Cloudflare),
         Box::new(Supabase),

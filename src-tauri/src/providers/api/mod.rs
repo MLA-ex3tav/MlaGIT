@@ -1,6 +1,8 @@
 pub mod cloudflare;
+pub mod fly;
 pub mod http;
 pub mod netlify;
+pub mod supabase;
 pub mod vercel;
 
 use async_trait::async_trait;
@@ -75,6 +77,7 @@ pub fn provider_for(id: ProviderId) -> Option<Box<dyn DeployProvider>> {
         ProviderId::Vercel => Box::new(vercel::Vercel::new()),
         ProviderId::Netlify => Box::new(netlify::Netlify::new()),
         ProviderId::Cloudflare => Box::new(cloudflare::Cloudflare::new()),
-        _ => return None,
+        ProviderId::Supabase => Box::new(supabase::Supabase::new()),
+        ProviderId::Fly => Box::new(fly::Fly::new()),
     })
 }

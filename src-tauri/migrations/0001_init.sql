@@ -76,7 +76,6 @@ CREATE INDEX idx_activity_project ON activity_log (project_id, at DESC);
 
 INSERT INTO providers (id, display_name) VALUES
     ('vercel', 'Vercel'),
-    ('firebase', 'Firebase Hosting'),
     ('netlify', 'Netlify'),
     ('cloudflare', 'Cloudflare Pages'),
     ('supabase', 'Supabase'),

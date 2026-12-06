@@ -275,3 +275,36 @@ pub async fn git_resolve_conflict(
     })
     .await
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn git_conflict_content(
+    state: State<'_, AppState>,
+    project_id: String,
+    path: String,
+) -> AppResult<String> {
+    let service = state.git_service();
+    blocking(move || {
+        service.with_repo(&project_id, |repo, _| {
+            conflicts::read_conflicted(repo, &path)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn git_resolve_conflict_manual(
+    state: State<'_, AppState>,
+    project_id: String,
+    path: String,
+    content: String,
+) -> AppResult<()> {
+    let service = state.git_service();
+    blocking(move || {
+        service.with_repo(&project_id, |repo, _| {
+            conflicts::resolve_manual(repo, &path, &content)
+        })
+    })
+    .await
+}

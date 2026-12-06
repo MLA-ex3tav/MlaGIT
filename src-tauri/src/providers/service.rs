@@ -330,7 +330,7 @@ mod tests {
     fn list_reports_all_providers() {
         let service = service();
         let providers = service.list().unwrap();
-        assert_eq!(providers.len(), 6);
+        assert_eq!(providers.len(), 5);
         let vercel = providers.iter().find(|p| p.id == ProviderId::Vercel).unwrap();
         assert!(!vercel.has_token);
     }

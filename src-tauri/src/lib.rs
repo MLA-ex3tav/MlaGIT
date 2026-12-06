@@ -71,6 +71,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::git::git_merge,
             commands::git::git_conflicts,
             commands::git::git_resolve_conflict,
+            commands::git::git_conflict_content,
+            commands::git::git_resolve_conflict_manual,
             commands::providers::providers_list,
             commands::providers::providers_set_token,
             commands::providers::providers_test,
@@ -126,6 +128,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             let data_dir = app

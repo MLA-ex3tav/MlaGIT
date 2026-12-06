@@ -3,13 +3,14 @@
 Gestor de escritorio, local-first, para **tus** proyectos: control de versiones
 Git real sobre el disco, operaciones de GitHub y estado de despliegues.
 
-Estado actual: **Fase 3** (proveedores I). Registra proyectos locales y
-clonados, aplica la allowlist de GitHub y detecta seis proveedores. El ciclo Git
-diario es funcional (status, diff, staging por archivo y hunk, commit/amend,
-fetch/pull/push, historial, branches, merge y conflictos). La pestaña GitHub
-muestra PRs y checks, Actions, releases y rate limit. La pestaña Deploys muestra
-el último despliegue real de **Vercel, Netlify y Cloudflare** con estado, commit,
-URL y fecha. Firebase, Supabase y Fly.io llegan en la fase 4.
+Estado actual: **Fase 4** (completa). Registra proyectos locales y clonados,
+aplica la allowlist de GitHub y detecta cinco proveedores. El ciclo Git diario
+es funcional (status, diff, staging por archivo y hunk, commit/amend,
+fetch/pull/push, historial, branches, merge y conflictos, incluida la edición
+manual). La pestaña GitHub muestra PRs y checks, Actions, releases y rate limit.
+La pestaña Deploys muestra el último despliegue real de **Vercel, Netlify,
+Cloudflare, Supabase y Fly.io**, con aviso (toast + notificación) de deploys
+fallidos. Firebase se descartó como proveedor.
 
 ## Requisitos
 
@@ -53,7 +54,7 @@ npm run tauri build
   sync, branches, historial y conflictos con libgit2.
 - `src-tauri/src/github/` — cliente REST, verificación de PAT y allowlist.
 - `src-tauri/src/providers/` — detección por archivo + plugins de deploy
-  (Vercel, Netlify, Cloudflare) con estado real.
+  (Vercel, Netlify, Cloudflare, Supabase, Fly.io) con estado real.
 - `src-tauri/src/projects/` — servicio que orquesta alta, allowlist y detección.
 - `src/features/git/` — workspace del proyecto: Cambios, Historial y Branches.
 - `src/features/github/` — pestaña GitHub: PRs, checks, Actions y releases.
@@ -89,4 +90,5 @@ npm run tauri build
 
 - Spec de diseño: `docs/superpowers/specs/2026-12-05-mlagit-design.md`
 - Plan de Fase 0: `docs/superpowers/plans/2026-12-06-mlagit-fase-0-base.md`
-- Checklist manual: `docs/checklists/fase-0.md`, `fase-1.md`, `fase-2.md` y `fase-3.md`
+- Checklist manual: `docs/checklists/fase-0.md`, `fase-1.md`, `fase-2.md`,
+  `fase-3.md` y `fase-4.md`

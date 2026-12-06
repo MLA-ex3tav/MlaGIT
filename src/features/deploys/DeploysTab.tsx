@@ -1,5 +1,12 @@
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { DeployCard, DeployState, Project } from "@/lib/bindings";
@@ -26,6 +33,30 @@ const stateLabel: Record<DeployState, string> = {
   canceled: strings.deploys.canceled,
   unknown: strings.deploys.unknown,
 };
+
+const notifiedFailures = new Set<string>();
+
+async function notifyFailure(card: DeployCard) {
+  const key = `${card.provider}:${
+    card.commitSha ?? card.createdAt ?? card.externalLabel ?? "unknown"
+  }`;
+  if (notifiedFailures.has(key)) return;
+  notifiedFailures.add(key);
+
+  const title = `${providerLabels[card.provider]}: ${strings.deploys.failedNotification}`;
+  const body = card.commitMessage ?? card.externalLabel ?? "";
+  toast.error(title);
+
+  try {
+    let granted = await isPermissionGranted();
+    if (!granted) {
+      granted = (await requestPermission()) === "granted";
+    }
+    if (granted) sendNotification({ title, body });
+  } catch {
+    // La notificación del sistema es opcional; el toast ya avisó.
+  }
+}
 
 function DeployTile({ card }: { card: DeployCard }) {
   const createdAt = card.createdAt ? formatDateTime(card.createdAt) : null;
@@ -106,6 +137,14 @@ function DeployTile({ card }: { card: DeployCard }) {
 export function DeploysTab({ project }: { project: Project }) {
   const deploys = useDeploys(project.id);
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    for (const card of deploys.data ?? []) {
+      if (card.state === "failed" && !card.error) {
+        void notifyFailure(card);
+      }
+    }
+  }, [deploys.data]);
 
   return (
     <div className="h-full overflow-auto p-6">

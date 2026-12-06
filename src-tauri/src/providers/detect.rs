@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn corrupt_config_is_ignored_without_panic() {
-        let scan = scan_with(&[("vercel.json", "{ no json"), ("firebase.json", "<<<")]);
+        let scan = scan_with(&[("vercel.json", "{ no json"), ("netlify.toml", "<<<")]);
         assert!(detect_all(&scan).is_empty());
     }
 
@@ -116,14 +116,14 @@ mod tests {
         let scan = scan_with(&[
             ("fly.toml", "app = \"demo\""),
             ("vercel.json", "{}"),
-            (".firebaserc", r#"{"projects":{"default":"demo"}}"#),
+            ("netlify.toml", "[build]\ncommand = \"x\"\n"),
         ]);
         let providers: Vec<_> = detect_all(&scan).into_iter().map(|d| d.provider).collect();
         assert_eq!(
             providers,
             vec![
                 ProviderId::Vercel,
-                ProviderId::Firebase,
+                ProviderId::Netlify,
                 ProviderId::Fly
             ]
         );
@@ -135,8 +135,6 @@ mod tests {
         for expected in [
             "vercel.json",
             ".vercel/project.json",
-            "firebase.json",
-            ".firebaserc",
             "netlify.toml",
             ".netlify/state.json",
             "wrangler.toml",

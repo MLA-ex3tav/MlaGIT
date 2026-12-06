@@ -51,6 +51,7 @@ fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("../../migrations/0001_init.sql")),
         M::up(include_str!("../../migrations/0002_provider_config.sql")),
+        M::up(include_str!("../../migrations/0003_remove_firebase.sql")),
     ])
 }
 
@@ -106,7 +107,7 @@ mod tests {
         let count: i64 = db
             .with(|conn| Ok(conn.query_row("SELECT count(*) FROM providers", [], |row| row.get(0))?))
             .unwrap();
-        assert_eq!(count, 6);
+        assert_eq!(count, 5);
     }
 
     #[test]

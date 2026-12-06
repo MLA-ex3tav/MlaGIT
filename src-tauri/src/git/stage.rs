@@ -76,7 +76,7 @@ pub fn stage_hunks(repo: &Repository, path: &str, hunk_ids: &[u32]) -> AppResult
     Ok(())
 }
 
-fn validate_rel_path(path: &str) -> AppResult<()> {
+pub(crate) fn validate_rel_path(path: &str) -> AppResult<()> {
     if path.is_empty()
         || path.starts_with('/')
         || path.contains("..")

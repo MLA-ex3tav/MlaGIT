@@ -1,0 +1,15 @@
+# Fase 4 — checklist manual
+
+- [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
+      Supabase y Fly.io. Firebase no aparece.
+- [ ] Un proyecto con `.firebaserc`/`firebase.json` ya no muestra badge Firebase.
+- [ ] Al actualizar desde una versión anterior, los links de Firebase
+      desaparecen (migración 0003).
+- [ ] Conectar Supabase con un PAT válido muestra "N proyectos".
+- [ ] La tarjeta de Supabase refleja el estado del proyecto (`OK`, pausado…).
+- [ ] Conectar Fly.io y ver la última release con estado y fecha.
+- [ ] Un merge con conflicto permite "Editar", guardar y commitear el merge.
+- [ ] Un deploy fallido genera un toast y una notificación del sistema una sola
+      vez por commit.
+- [ ] El botón "Actualizar" refresca los cinco proveedores sin bloquear la UI.
+- [ ] Los errores de un proveedor no ocultan las tarjetas de los demás.

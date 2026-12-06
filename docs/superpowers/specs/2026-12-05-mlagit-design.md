@@ -1,6 +1,6 @@
 # MlaGIT — Diseño técnico v1
 
-Estado: aprobado; Fases 0, 1, 2 y 3 implementadas (2026-12-06), pendiente de checklists manuales.
+Estado: aprobado; Fases 0, 1, 2, 3 y 4 implementadas (2026-12-06), pendiente de checklists manuales.
 Fecha: 2026-12-05
 
 ## 1. Resumen
@@ -8,8 +8,10 @@ Fecha: 2026-12-05
 MlaGIT es una aplicación de escritorio **local-first** para gestionar únicamente
 los proyectos propios de una persona: control de versiones real sobre el disco
 (Git), operaciones de GitHub (PRs, Actions, releases) y estado de despliegues en
-seis proveedores (Vercel, Firebase Hosting, Netlify, Cloudflare Pages, Supabase,
-Fly.io).
+cinco proveedores (Vercel, Netlify, Cloudflare Pages, Supabase, Fly.io).
+
+> Nota (2026-12-06): Firebase se descartó como proveedor por su auth OAuth2/IAM.
+> Quedan cinco.
 
 Stack: **Tauri 2 + Rust** para todo el I/O, **React 19 + TypeScript + Vite +
 Tailwind 4 + shadcn/ui** para la interfaz. Sin backend propio: los tokens viven
@@ -86,7 +88,7 @@ badge de deploys fallidos y de PRs que piden revisión.
 
 ### 4.4 Proveedores
 
-- RF-30 Interfaz única `DeployProvider`; seis implementaciones.
+- RF-30 Interfaz única `DeployProvider`; cinco implementaciones.
 - RF-31 Detección por archivos de configuración del repo.
 - RF-32 Verificación de credenciales por proveedor con test de conexión.
 - RF-33 Resolución del recurso remoto (proyecto/site/app) por vinculación
@@ -146,7 +148,7 @@ MlaGIT/
 │     ├─ domain/{project,repo,deploy,error}.rs
 │     ├─ git/{engine,status,diff,stage,branches,conflicts,remote}.rs
 │     ├─ github/{client,auth,graphql,rest,cache,ratelimit}.rs
-│     ├─ providers/{mod.rs,vercel.rs,firebase.rs,netlify.rs,
+│     ├─ providers/{mod.rs,vercel.rs,netlify.rs,
 │     │              cloudflare.rs,supabase.rs,fly.rs}
 │     ├─ jobs/{scheduler,watcher,notifications}.rs
 │     ├─ db/{mod,migrations,queries}.rs
@@ -174,7 +176,7 @@ CREATE TABLE projects (
 );
 
 CREATE TABLE providers (
-  id           TEXT PRIMARY KEY,      -- vercel | firebase | netlify | cloudflare | supabase | fly
+  id           TEXT PRIMARY KEY,      -- vercel | netlify | cloudflare | supabase | fly
   display_name TEXT NOT NULL,
   enabled      INTEGER NOT NULL DEFAULT 0,
   token_ref    TEXT,                  -- clave en keyring, nunca el token
@@ -414,7 +416,6 @@ archivos; el escaneo los lee una vez.
 | Proveedor | Archivos | ID extraído | Vinculación al repo |
 |---|---|---|---|
 | Vercel | `vercel.json`, `.vercel/project.json` | `projectId`, `orgId` | API expone `link.type=github` → automática |
-| Firebase | `firebase.json`, `.firebaserc` | project id (default) | No expone repo → match por nombre + confirmación |
 | Netlify | `netlify.toml`, `.netlify/state.json` | `siteId` | API expone `repo_url` → automática |
 | Cloudflare | `wrangler.toml`, `wrangler.jsonc` | project/app name, `account_id` | API expone `source.config.repo_name` → automática |
 | Supabase | `supabase/config.toml` | `project_id` | No expone repo → match por nombre + confirmación |
@@ -428,7 +429,6 @@ puede vincularlo manualmente desde el tab Deploys.
 | Proveedor | Base | Auth | Endpoint de estado |
 |---|---|---|---|
 | Vercel | `api.vercel.com` | Bearer token | `GET /v6/deployments?projectId=…&limit=1` |
-| Firebase | `firebasehosting.googleapis.com/v1beta1` | Service account JSON → OAuth2 (`cloud-platform.read-only`) | `GET /sites/{site}/releases?pageSize=1` |
 | Netlify | `api.netlify.com/api/v1` | Bearer PAT | `GET /sites/{site_id}/deploys?per_page=1` |
 | Cloudflare | `api.cloudflare.com/client/v4` | Bearer API token | `GET /accounts/{id}/pages/projects/{name}/deployments?per_page=1` |
 | Supabase | `api.supabase.com/v1` | Bearer PAT (`sbp_…`) | `GET /projects` + `status` por id |
@@ -436,9 +436,6 @@ puede vincularlo manualmente desde el tab Deploys.
 
 Notas:
 
-- **Firebase** es el único con auth no-token: se pega el JSON de service
-  account, se firma un JWT RS256 con `jsonwebtoken` y se canjea en
-  `oauth2.googleapis.com/token`. El JSON va al keyring; nunca a la DB.
 - **Supabase** no tiene "deploy" por commit: el snapshot usa el estado del
   proyecto (`ACTIVE_HEALTHY`, etc.) y `created_at` del último cambio; la UI lo
   rotula como "estado del proyecto".
@@ -566,17 +563,16 @@ inválido produce error claro y aislado.
 
 ### Fase 4 — Proveedores II y pulido
 
-Firebase (service account), Supabase, Fly; resolución de conflictos completa;
-notificaciones; command palette; E2E.
+Supabase y Fly.io; resolución manual de conflictos; notificación de deploys
+fallidos. (Firebase descartado.)
 
-*Aceptación*: los seis proveedores muestran estado; notificación de deploy
+*Aceptación*: los cinco proveedores muestran estado; notificación de deploy
 fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
 
 ## 17. Riesgos
 
 | Riesgo | Mitigación |
 |---|---|
-| Firebase exige OAuth2, no PAT, y permisos IAM | Fase 4, con guía paso a paso y validación del JSON antes de guardar |
 | Supabase/Fly no exponen repo → match frágil | Confirmación manual persistida; nunca re-vincular en silencio |
 | Rate limit de GitHub con muchos repos | GraphQL batcheado, ETag y pausa por presupuesto |
 | Watcher en Windows con bloqueos de archivo | Debounce, reintentos de lectura y tolerancia a `os error 32` |

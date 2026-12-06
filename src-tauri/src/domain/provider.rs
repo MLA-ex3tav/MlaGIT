@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum ProviderId {
     Vercel,
-    Firebase,
     Netlify,
     Cloudflare,
     Supabase,
@@ -15,9 +14,8 @@ pub enum ProviderId {
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 6] = [
+    pub const ALL: [ProviderId; 5] = [
         Self::Vercel,
-        Self::Firebase,
         Self::Netlify,
         Self::Cloudflare,
         Self::Supabase,
@@ -27,7 +25,6 @@ impl ProviderId {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Vercel => "vercel",
-            Self::Firebase => "firebase",
             Self::Netlify => "netlify",
             Self::Cloudflare => "cloudflare",
             Self::Supabase => "supabase",
@@ -38,7 +35,6 @@ impl ProviderId {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Vercel => "Vercel",
-            Self::Firebase => "Firebase Hosting",
             Self::Netlify => "Netlify",
             Self::Cloudflare => "Cloudflare Pages",
             Self::Supabase => "Supabase",
@@ -59,7 +55,6 @@ impl FromStr for ProviderId {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_lowercase().as_str() {
             "vercel" => Ok(Self::Vercel),
-            "firebase" => Ok(Self::Firebase),
             "netlify" => Ok(Self::Netlify),
             "cloudflare" => Ok(Self::Cloudflare),
             "supabase" => Ok(Self::Supabase),

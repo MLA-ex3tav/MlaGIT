@@ -2,7 +2,6 @@ import type { ProviderId } from "@/lib/bindings";
 
 export const providerLabels: Record<ProviderId, string> = {
   vercel: "Vercel",
-  firebase: "Firebase",
   netlify: "Netlify",
   cloudflare: "Cloudflare",
   supabase: "Supabase",
