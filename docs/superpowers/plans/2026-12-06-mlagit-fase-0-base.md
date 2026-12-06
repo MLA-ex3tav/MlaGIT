@@ -10,6 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-05-mlagit-design.md` (secciones 4.1, 6, 7, 10.1–10.2, 12, 16-Fase 0)
 
+**Estado (2026-12-06):** tareas 1–12 implementadas y verdes (`cargo test`: 72,
+`npm test`: 7). Pendiente la checklist manual de `docs/checklists/fase-0.md`.
+
 ## Global Constraints
 
 - Tauri 2; Rust edition 2021; Node ≥ 20; npm como gestor.

@@ -1,6 +1,6 @@
 # MlaGIT — Diseño técnico v1
 
-Estado: aprobado (diseño conversacional) — pendiente de revisión de esta spec.
+Estado: aprobado; Fase 0 implementada (2026-12-06), pendiente de checklist manual.
 Fecha: 2026-12-05
 
 ## 1. Resumen
@@ -14,6 +14,9 @@ Fly.io).
 Stack: **Tauri 2 + Rust** para todo el I/O, **React 19 + TypeScript + Vite +
 Tailwind 4 + shadcn/ui** para la interfaz. Sin backend propio: los tokens viven
 en el keychain del sistema y las llamadas salen del proceso Rust.
+
+> Nota de implementación (2026-12-06): el scaffold oficial generó Rust edition
+> 2024 y shadcn/ui con el estilo `base-nova` (Base UI). Se mantienen ambos.
 
 ## 2. Objetivos y no-objetivos
 
@@ -584,7 +587,7 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
 
 - Nombre: **MlaGIT**. UI en español desde el inicio.
 - React 19 + TS + Vite + Tailwind 4 + shadcn/ui + TanStack Query + Zustand.
-- Tauri 2, Rust edition 2021, `git2`, `reqwest` (rustls), `rusqlite`,
+- Tauri 2, Rust edition 2024, `git2`, `reqwest` (rustls), `rusqlite`,
   `keyring`, `notify`, `tokio`, `tauri-specta`.
 - HTTPS únicamente en v1; una sola ventana con command palette.
 - Polling: 60 s dashboard en foco, 3 min deploys en foco.
