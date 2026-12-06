@@ -1,10 +1,10 @@
 use crate::db::queries::{
-    self, delete_project, find_project, find_project_by_path, insert_project, list_projects,
+    delete_project, find_project, find_project_by_path, insert_project, list_projects,
     touch_project, upsert_provider_link, ProviderLinkInput,
 };
 use crate::db::{Db, NewProject, ProjectRow};
 use crate::domain::error::AppResult;
-use crate::providers::{Confidence, Detection};
+use crate::providers::Detection;
 
 /// Persistence boundary for projects and their provider links.
 #[derive(Clone)]
@@ -79,6 +79,7 @@ mod tests {
     use super::*;
     use crate::domain::error::ErrorCode;
     use crate::domain::provider::ProviderId;
+    use crate::providers::Confidence;
     use std::path::PathBuf;
 
     fn repo() -> ProjectRepo {
@@ -180,6 +181,5 @@ mod tests {
             Some(stored.id.clone())
         );
         assert!(repo.find_by_path("C:/nope").unwrap().is_none());
-        let _ = queries::get_setting;
     }
 }

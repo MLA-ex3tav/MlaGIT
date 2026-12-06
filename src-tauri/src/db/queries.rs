@@ -114,7 +114,17 @@ pub fn upsert_provider_link(
     link: &ProviderLinkInput,
 ) -> AppResult<String> {
     let tx = conn.transaction()?;
-    let link_id: String = tx.query_row(
+    let link_id = upsert_provider_link_inner(&tx, project_id, link)?;
+    tx.commit()?;
+    Ok(link_id)
+}
+
+fn upsert_provider_link_inner(
+    conn: &Connection,
+    project_id: &str,
+    link: &ProviderLinkInput,
+) -> AppResult<String> {
+    let link_id: String = conn.query_row(
         "INSERT INTO provider_links
             (id, project_id, provider_id, external_id, external_label, web_url, auto_detected, config_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -137,13 +147,29 @@ pub fn upsert_provider_link(
         |row| row.get(0),
     )?;
 
-    tx.execute(
+    conn.execute(
         "INSERT OR IGNORE INTO deploy_status (provider_link_id, state, checked_at)
          VALUES (?1, 'unknown', ?2)",
         params![link_id, now_iso()],
     )?;
-    tx.commit()?;
     Ok(link_id)
+}
+
+/// Inserts a project and all its provider links atomically.
+pub fn insert_project_with_links(
+    conn: &mut Connection,
+    project: &NewProject,
+    links: &[ProviderLinkInput],
+) -> AppResult<ProjectRow> {
+    let tx = conn.transaction()?;
+    insert_project(&mut tx, project)?;
+    for link in links {
+        upsert_provider_link_inner(&tx, &project.id, link)?;
+    }
+    tx.commit()?;
+    find_project(conn, &project.id)?.ok_or_else(|| {
+        AppError::new(ErrorCode::Internal, "el proyecto no se pudo leer tras insertarlo")
+    })
 }
 
 pub fn log_activity(
