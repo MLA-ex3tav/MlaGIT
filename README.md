@@ -32,7 +32,7 @@ npm run tauri build
 
 | Script | Qué hace |
 |---|---|
-| `npm run dev` | Solo el frontend (Vite) en `localhost:1420`. |
+| `npm run dev` | Solo el frontend (Vite) en `localhost:6666`. |
 | `npm run build` | Type-check + build del frontend. |
 | `npm test` | Tests de UI con Vitest. |
 | `npm run tauri dev` | App completa. |
