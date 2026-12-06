@@ -159,6 +159,23 @@ pub async fn publish_build(
                     &json,
                 )
             })?;
+
+        match crate::publish::archive_artifacts(
+            &project_path,
+            info.version.as_deref(),
+            &result.artifacts,
+            &result.output,
+        ) {
+            Ok(directory) => {
+                result.artifacts_dir = Some(directory.to_string_lossy().into_owned());
+            }
+            Err(error) => {
+                result.output.push_str(&format!(
+                    "\n[archivo] no se pudo guardar en MlaGIT/: {}\n",
+                    error.message
+                ));
+            }
+        }
     }
     Ok(result)
 }

@@ -402,6 +402,7 @@ pub fn run(
         duration_ms: started.elapsed().as_millis() as u32,
         exit_code: status.code(),
         artifacts: Vec::new(),
+        artifacts_dir: None,
     })
 }
 
@@ -442,8 +443,83 @@ pub fn find_artifacts(
     files
 }
 
-fn file_name_lower(path: &Path) -> String {
-    path.file_name()
+/// Copies the built artifacts into `<project>/MlaGIT/<version>/` together with
+/// the build log and a manifest, and keeps that folder out of git status.
+pub fn archive_artifacts(
+    project_path: &Path,
+    version: Option<&str>,
+    artifacts: &[String],
+    output: &str,
+) -> AppResult<std::path::PathBuf> {
+    let version = sanitize_version(version);
+    let directory = project_path.join("MlaGIT").join(&version);
+    std::fs::create_dir_all(&directory)?;
+
+    let mut copied = Vec::new();
+    for artifact in artifacts {
+        let source = Path::new(artifact);
+        let Some(name) = source.file_name() else {
+            continue;
+        };
+        std::fs::copy(source, directory.join(name))?;
+        copied.push(name.to_string_lossy().into_owned());
+    }
+
+    std::fs::write(directory.join("build.log"), output)?;
+
+    let manifest = serde_json::json!({
+        "version": version,
+        "builtAt": chrono::Utc::now().to_rfc3339(),
+        "artifacts": copied,
+    });
+    std::fs::write(
+        directory.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest)?,
+    )?;
+
+    ensure_git_excluded(project_path, "MlaGIT/")?;
+    Ok(directory)
+}
+
+fn sanitize_version(version: Option<&str>) -> String {
+    let raw = version.unwrap_or("sin-version").trim();
+    let cleaned: String = raw
+        .chars()
+        .map(|value| {
+            if value.is_ascii_alphanumeric() || matches!(value, '.' | '-' | '_') {
+                value
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "sin-version".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn ensure_git_excluded(project_path: &Path, pattern: &str) -> AppResult<()> {
+    let info = project_path.join(".git/info");
+    if !info.is_dir() {
+        return Ok(());
+    }
+    let exclude = info.join("exclude");
+    let current = std::fs::read_to_string(&exclude).unwrap_or_default();
+    if current.lines().any(|line| line.trim() == pattern) {
+        return Ok(());
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&exclude)?;
+    use std::io::Write;
+    writeln!(file, "{pattern}")?;
+    Ok(())
+}
+
+fn file_name_lower(path: &Path) -> String {    path.file_name()
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_lowercase()
@@ -772,6 +848,48 @@ mod tests {
 
         let signed = find_artifacts(dir.path(), Some("1.0.3"), true);
         assert_eq!(signed.len(), 3);
+    }
+
+    #[test]
+    fn archives_artifacts_by_version_and_excludes_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git/info")).unwrap();
+        let artifact = dir.path().join("installer.msi");
+        std::fs::write(&artifact, "msi").unwrap();
+
+        let archived = archive_artifacts(
+            dir.path(),
+            Some("1.0.3"),
+            &[artifact.to_string_lossy().into_owned()],
+            "build output",
+        )
+        .unwrap();
+
+        assert!(archived.ends_with("MlaGIT/1.0.3"));
+        assert_eq!(
+            std::fs::read_to_string(archived.join("installer.msi")).unwrap(),
+            "msi"
+        );
+        assert_eq!(
+            std::fs::read_to_string(archived.join("build.log")).unwrap(),
+            "build output"
+        );
+        assert!(archived.join("manifest.json").is_file());
+
+        let exclude =
+            std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.matches("MlaGIT/").count(), 1);
+
+        archive_artifacts(
+            dir.path(),
+            Some("1.0.3"),
+            &[artifact.to_string_lossy().into_owned()],
+            "again",
+        )
+        .unwrap();
+        let exclude =
+            std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.matches("MlaGIT/").count(), 1);
     }
 
     #[test]

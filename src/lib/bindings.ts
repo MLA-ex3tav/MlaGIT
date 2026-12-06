@@ -132,6 +132,7 @@ export type BuildResult_Deserialize = {
 	durationMs: number,
 	exitCode?: number | null,
 	artifacts: string[],
+	artifactsDir?: string | null,
 };
 
 export type BuildResult_Serialize = {
@@ -141,6 +142,7 @@ export type BuildResult_Serialize = {
 	durationMs: number,
 	exitCode: number | null,
 	artifacts: string[],
+	artifactsDir: string | null,
 };
 
 export type CheckRun = CheckRun_Serialize | CheckRun_Deserialize;

@@ -84,6 +84,7 @@ describe("PublishPanel", () => {
       durationMs: 1200,
       exitCode: 0,
       artifacts: ["C:/bundle/app_0.2.0_x64.msi"],
+      artifactsDir: "C:/demo/MlaGIT/0.2.0",
     });
   });
 

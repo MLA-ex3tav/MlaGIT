@@ -258,6 +258,8 @@ export const strings = {
     signingSaved: "Clave de firma guardada.",
     artifacts: "Instaladores",
     uploaded: "Archivos subidos a GitHub",
+    savedTo: "Guardado en",
+    openFolder: "Abrir carpeta",
     versionMismatch:
       "El proyecto está en v{project}. Si publicas v{publish}, actualiza la versión del proyecto y vuelve a compilar para que los instaladores coincidan.",
   },

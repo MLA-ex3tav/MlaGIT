@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -388,6 +388,25 @@ export function PublishPanel({ project }: { project: Project }) {
                 <p className="text-xs text-muted-foreground">
                   {strings.publish.artifacts}:{" "}
                   {buildResult.artifacts.map(fileName).join(", ")}
+                </p>
+              ) : null}
+              {buildResult.artifactsDir ? (
+                <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span>{strings.publish.savedTo}</span>
+                  <span className="min-w-0 truncate font-mono">
+                    {buildResult.artifactsDir}
+                  </span>
+                  <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    onClick={() =>
+                      void openPath(
+                        buildResult.artifactsDir as string,
+                      ).catch(() => undefined)
+                    }
+                  >
+                    {strings.publish.openFolder}
+                  </button>
                 </p>
               ) : null}
             </div>
