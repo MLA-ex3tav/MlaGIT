@@ -245,16 +245,20 @@ export const strings = {
     patch: "Parche",
     minor: "Menor",
     major: "Mayor",
-    signingTitle: "Firma de actualizaciones",
+    signingTitle: "Firma de actualizaciones (opcional)",
     signingRequired:
-      "Este proyecto genera artefactos firmados. Pega la clave privada de Tauri (TAURI_SIGNING_PRIVATE_KEY); se guarda en el keychain.",
+      "Sin clave, el build se genera sin artefactos de updater; los instaladores (MSI/EXE) se crean igual. Si tienes la clave privada de Tauri, pégala aquí.",
     signingHint:
-      "Si no la tienes, genera una con `npm run tauri signer generate` y actualiza la pubkey del proyecto.",
+      "Si no la tienes, puedes generar una con `npm run tauri signer generate` y actualizar la pubkey del proyecto.",
     signingConfigured: "Clave de firma configurada en el keychain.",
     signingKeyPlaceholder: "Clave privada (minisign / base64)",
     signingPasswordPlaceholder: "Contraseña de la clave (opcional)",
     saveSigning: "Guardar clave",
     removeSigning: "Quitar clave",
     signingSaved: "Clave de firma guardada.",
+    artifacts: "Instaladores",
+    uploaded: "Archivos subidos a GitHub",
+    versionMismatch:
+      "El proyecto está en v{project}. Si publicas v{publish}, actualiza la versión del proyecto y vuelve a compilar para que los instaladores coincidan.",
   },
 } as const;

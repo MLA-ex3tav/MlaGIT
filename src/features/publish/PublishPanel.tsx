@@ -14,9 +14,9 @@ import type {
   Project,
   ProviderDeployResult,
   ProviderId,
-  ReleaseInfo,
+  PublishedRelease,
 } from "@/lib/bindings";
-import { providerLabels } from "@/lib/format";
+import { fileName, providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { bumpVersion } from "@/lib/version";
 
@@ -30,7 +30,7 @@ export function PublishPanel({ project }: { project: Project }) {
 
   const [version, setVersion] = useState("");
   const [buildResult, setBuildResult] = useState<BuildResult | null>(null);
-  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  const [release, setRelease] = useState<PublishedRelease | null>(null);
   const [deployResult, setDeployResult] =
     useState<ProviderDeployResult | null>(null);
   const [signingKey, setSigningKey] = useState("");
@@ -62,7 +62,11 @@ export function PublishPanel({ project }: { project: Project }) {
     mutationFn: () => api.publishRelease(project.id, releaseTag),
     onSuccess: (created) => {
       setRelease(created);
-      toast.success(strings.publish.released);
+      toast.success(
+        created.uploaded.length > 0
+          ? `${strings.publish.released} · ${created.uploaded.length} archivos subidos`
+          : strings.publish.released,
+      );
       void queryClient.invalidateQueries({
         queryKey: ["publish", project.id],
       });
@@ -123,9 +127,6 @@ export function PublishPanel({ project }: { project: Project }) {
   const tagPrefix = last.data?.version?.startsWith("v") ? "v" : "";
   const releaseTag = `${tagPrefix}${version.trim()}`;
   const canBuild = Boolean(info.data?.buildCommand);
-  const needsSigningKey = Boolean(
-    info.data?.requiresSigning && !info.data?.signingConfigured,
-  );
 
   if (info.isLoading) {
     return (
@@ -326,7 +327,7 @@ export function PublishPanel({ project }: { project: Project }) {
             <Button
               variant="outline"
               onClick={() => build.mutate()}
-              disabled={build.isPending || !canBuild || needsSigningKey}
+              disabled={build.isPending || !canBuild}
             >
               {build.isPending
                 ? strings.publish.building
@@ -348,6 +349,16 @@ export function PublishPanel({ project }: { project: Project }) {
               {info.data?.buildCommand ?? "—"}
             </span>
           </p>
+
+          {info.data?.version &&
+          version.trim() &&
+          info.data.version !== version.trim().replace(/^v/i, "") ? (
+            <p className="text-xs text-amber-500">
+              {strings.publish.versionMismatch
+                .replace("{project}", info.data.version)
+                .replace("{publish}", version.trim())}
+            </p>
+          ) : null}
 
           {info.data && !canBuild ? (
             <p className="text-sm text-destructive">
@@ -373,20 +384,38 @@ export function PublishPanel({ project }: { project: Project }) {
               <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-xs">
                 {buildResult.output || "—"}
               </pre>
+              {buildResult.artifacts.length > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {strings.publish.artifacts}:{" "}
+                  {buildResult.artifacts.map(fileName).join(", ")}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
           {release ? (
-            <p className="text-sm">
-              {strings.publish.released} ·{" "}
-              <button
-                type="button"
-                className="underline underline-offset-2"
-                onClick={() => void openUrl(release.url)}
-              >
-                {release.tag}
-              </button>
-            </p>
+            <div className="space-y-1 text-sm">
+              <p>
+                {strings.publish.released} ·{" "}
+                <button
+                  type="button"
+                  className="underline underline-offset-2"
+                  onClick={() => void openUrl(release.release.url)}
+                >
+                  {release.release.tag}
+                </button>
+              </p>
+              {release.uploaded.length > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {strings.publish.uploaded}: {release.uploaded.join(", ")}
+                </p>
+              ) : null}
+              {release.errors.length > 0 ? (
+                <p className="text-xs text-destructive">
+                  {release.errors.join(" · ")}
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </>
       )}

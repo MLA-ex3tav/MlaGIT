@@ -2,13 +2,13 @@
 
 - [ ] Ajustes muestra **cinco** proveedores: Vercel, Netlify, Cloudflare,
       Supabase y Fly.io. Firebase no aparece.
-- [ ] Un proyecto Tauri con `createUpdaterArtifacts` muestra la sección
-      "Firma de actualizaciones" y **Compilar** deshabilitado hasta guardar la
-      clave.
-- [ ] La clave se guarda en el keychain y el build termina sin el error de
-      "no private key".
-- [ ] Definir `TAURI_SIGNING_PRIVATE_KEY` en el entorno también habilita el
-      build sin pegar la clave.
+- [ ] Un proyecto Tauri con `createUpdaterArtifacts` compila **sin clave** y
+      genera los instaladores (sin `.sig`).
+- [ ] Con la clave configurada, el build genera también los `.sig` y el release
+      los sube.
+- [ ] "Publicar en GitHub" crea el release y sube los instaladores del último
+      build (MSI/EXE), sin mezclar versiones anteriores.
+- [ ] La lista de instaladores del build aparece en Publicar.
 - [ ] Al cargar o ejecutar una acción aparece una barra fina de progreso arriba.
 - [ ] Las secciones muestran "Cargando…" mientras cargan y un error con
       "Reintentar" si fallan.

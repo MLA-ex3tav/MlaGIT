@@ -595,6 +595,6 @@ fallido sin duplicados; conflicto resuelto manualmente permite commit de merge.
   respetando el prefijo del tag. Logos oficiales (Simple Icons) y secciones
   planas para reducir recuadros. Feedback: barra de progreso global, estados de
   carga por sección y notificaciones de error deduplicadas. Builds Tauri con
-  updater: la clave privada de firma se guarda en el keychain y se inyecta solo
-  al proceso de compilación (o se usa `TAURI_SIGNING_PRIVATE_KEY` del entorno).
+  updater: si hay clave privada se firma; si no, se compila sin artefactos de
+  updater. "Publicar en GitHub" sube los instaladores del último build.
 - Sin backend, sin telemetría, sin cuentas propias.

@@ -116,6 +116,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::github_api::ReleaseInfo>()
         .typ::<domain::github_api::CreateRelease>()
         .typ::<domain::github_api::RateLimit>()
+        .typ::<domain::github_api::PublishedRelease>()
         .typ::<domain::deploy::DeployCard>()
         .typ::<domain::deploy::DeployState>()
         .typ::<domain::deploy::ProviderInfo>()

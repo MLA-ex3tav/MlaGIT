@@ -23,6 +23,7 @@ pub struct BuildResult {
     pub output: String,
     pub duration_ms: u32,
     pub exit_code: Option<i32>,
+    pub artifacts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

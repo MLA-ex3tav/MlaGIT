@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -117,6 +118,8 @@ struct ReleaseDto {
     created_at: String,
     html_url: String,
     body: Option<String>,
+    #[serde(default)]
+    upload_url: Option<String>,
 }
 
 pub struct GithubClient {
@@ -490,6 +493,29 @@ impl GithubClient {
         name: &str,
         target_commitish: Option<&str>,
     ) -> AppResult<ReleaseInfo> {
+        Ok(self
+            .publish_release_with_upload_url(
+                pat,
+                owner,
+                repo,
+                tag,
+                name,
+                target_commitish,
+            )
+            .await?
+            .0)
+    }
+
+    /// Same as [`publish_release`] but also returns the asset upload URL.
+    pub async fn publish_release_with_upload_url(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        tag: &str,
+        name: &str,
+        target_commitish: Option<&str>,
+    ) -> AppResult<(ReleaseInfo, Option<String>)> {
         let url = format!("{}/repos/{owner}/{repo}/releases", self.api);
         let mut body = json!({
             "tag_name": tag,
@@ -501,15 +527,103 @@ impl GithubClient {
             body["target_commitish"] = json!(target);
         }
         let release: ReleaseDto = self.post_json(pat, &url, body).await?;
-        Ok(ReleaseInfo {
-            tag: release.tag_name,
-            name: release.name,
-            draft: release.draft,
-            prerelease: release.prerelease,
-            created_at: release.created_at,
-            url: release.html_url,
-            body: release.body,
-        })
+        Ok((
+            ReleaseInfo {
+                tag: release.tag_name,
+                name: release.name,
+                draft: release.draft,
+                prerelease: release.prerelease,
+                created_at: release.created_at,
+                url: release.html_url,
+                body: release.body,
+            },
+            release.upload_url,
+        ))
+    }
+
+    /// Uploads a file to a release asset URL (`...{?name,label}`).
+    pub async fn upload_asset(
+        &self,
+        pat: &str,
+        upload_url: &str,
+        file: &Path,
+    ) -> AppResult<String> {
+        let name = file
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("asset")
+            .to_string();
+        let size = std::fs::metadata(file)?.len();
+        if size > 200 * 1024 * 1024 {
+            return Err(AppError::new(
+                ErrorCode::Config,
+                format!("{name}: el archivo supera los 200 MB"),
+            ));
+        }
+
+        let base = upload_url.split('{').next().unwrap_or(upload_url);
+        let mut url = reqwest::Url::parse(base).map_err(|err| {
+            AppError::new(ErrorCode::Config, "URL de subida de GitHub inválida")
+                .with_details(err.to_string())
+        })?;
+        url.query_pairs_mut().append_pair("name", &name);
+
+        let path = file.to_path_buf();
+        let bytes = tokio::task::spawn_blocking(move || std::fs::read(path))
+            .await
+            .map_err(|err| {
+                AppError::new(ErrorCode::Internal, "no se pudo leer el artefacto")
+                    .with_details(err.to_string())
+            })?
+            .map_err(|err| {
+                AppError::new(ErrorCode::Io, "no se pudo leer el artefacto")
+                    .with_details(err.to_string())
+            })?;
+
+        let response = self
+            .http
+            .post(url)
+            .bearer_auth(pat.trim())
+            .header("user-agent", USER_AGENT)
+            .header("content-type", "application/octet-stream")
+            .timeout(Duration::from_secs(300))
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|err| {
+                AppError::new(ErrorCode::Network, "no se pudo subir el archivo a GitHub")
+                    .retryable()
+                    .with_details(err.to_string())
+            })?;
+
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let remaining = response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            let details = response
+                .text()
+                .await
+                .unwrap_or_default()
+                .chars()
+                .take(400)
+                .collect::<String>();
+            return Err(api_error(status, &remaining, details));
+        }
+
+        let text = response.text().await.unwrap_or_default();
+        Ok(serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("name")
+                    .and_then(|name| name.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or(name))
     }
 }
 
@@ -886,8 +1000,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn publishes_a_release_on_a_target_branch() {
-        let server = MockServer::start().await;
+    async fn publishes_a_release_on_a_target_branch() {        let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/repos/mla/demo/releases"))
             .and(body_json(json!({
@@ -914,5 +1027,31 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(release.tag, "v1.2.3");
+    }
+
+    #[tokio::test]
+    async fn uploads_a_release_asset() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/releases/1/assets"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "name": "app_1.0.0_x64.msi"
+            })))
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("app_1.0.0_x64.msi");
+        std::fs::write(&file, b"installer").unwrap();
+
+        let upload_url = format!(
+            "{}/repos/mla/demo/releases/1/assets{{?name,label}}",
+            server.uri()
+        );
+        let name = client(&server)
+            .upload_asset("pat", &upload_url, &file)
+            .await
+            .unwrap();
+        assert_eq!(name, "app_1.0.0_x64.msi");
     }
 }

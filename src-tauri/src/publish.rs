@@ -11,6 +11,7 @@ use crate::domain::publish::{BuildInfo, BuildResult};
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_OUTPUT_BYTES: usize = 16_000;
+const MAX_ARTIFACTS: usize = 10;
 const WEB_PROVIDERS: [ProviderId; 3] = [
     ProviderId::Vercel,
     ProviderId::Netlify,
@@ -400,11 +401,95 @@ pub fn run(
         output,
         duration_ms: started.elapsed().as_millis() as u32,
         exit_code: status.code(),
+        artifacts: Vec::new(),
     })
 }
 
-pub fn latest_local_version(project_path: &Path) -> Option<String> {
-    let repo = git2::Repository::open(project_path).ok()?;
+/// Installers produced for `version` (newest first). Signatures are included
+/// only when the build was signed.
+pub fn find_artifacts(
+    project_path: &Path,
+    version: Option<&str>,
+    include_signatures: bool,
+) -> Vec<std::path::PathBuf> {
+    let base = project_path.join("src-tauri/target/release/bundle");
+    let mut files = Vec::new();
+    collect_files(&base, &mut files);
+
+    files.retain(|path| is_installer(path));
+    if !include_signatures {
+        files.retain(|path| !is_signature(path));
+    }
+    if let Some(version) = version {
+        let needle = version.trim().trim_start_matches('v').to_lowercase();
+        if !needle.is_empty() {
+            files.retain(|path| {
+                file_name_lower(path).contains(&needle)
+            });
+        }
+    }
+
+    files.sort_by(|left, right| {
+        let left_time = std::fs::metadata(left)
+            .and_then(|meta| meta.modified())
+            .ok();
+        let right_time = std::fs::metadata(right)
+            .and_then(|meta| meta.modified())
+            .ok();
+        right_time.cmp(&left_time)
+    });
+    files.truncate(MAX_ARTIFACTS);
+    files
+}
+
+fn file_name_lower(path: &Path) -> String {
+    path.file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+fn is_signature(path: &Path) -> bool {
+    file_name_lower(path).ends_with(".sig")
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+fn is_installer(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    if name.ends_with(".sig") {
+        return true;
+    }
+    if name.ends_with(".app.tar.gz") || name.ends_with(".appimage") {
+        return true;
+    }
+    matches!(
+        path.extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_lowercase()
+            .as_str(),
+        "msi" | "exe" | "dmg" | "deb" | "rpm"
+    )
+}
+
+pub fn latest_local_version(project_path: &Path) -> Option<String> {    let repo = git2::Repository::open(project_path).ok()?;
     let tags = repo.tag_names(None).ok()?;
     let mut best: Option<(Vec<u32>, String)> = None;
 
@@ -655,6 +740,38 @@ mod tests {
         .unwrap();
         assert!(result.success);
         assert!(result.output.contains("firma-ok"));
+    }
+
+    #[test]
+    fn finds_installer_artifacts_for_the_current_version_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("src-tauri/target/release/bundle");
+        fs::create_dir_all(base.join("msi")).unwrap();
+        fs::create_dir_all(base.join("nsis")).unwrap();
+        fs::write(base.join("msi/app_1.0.3_x64.msi"), "msi").unwrap();
+        fs::write(base.join("nsis/app_1.0.3_x64-setup.exe"), "exe").unwrap();
+        fs::write(base.join("nsis/app_1.0.3_x64-setup.exe.sig"), "sig").unwrap();
+        fs::write(base.join("msi/app_1.0.2_x64.msi"), "old").unwrap();
+        fs::write(base.join("nsis/readme.txt"), "no").unwrap();
+
+        let artifacts = find_artifacts(dir.path(), Some("1.0.3"), false);
+        let names: Vec<String> = artifacts
+            .iter()
+            .map(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(artifacts.len(), 2);
+        assert!(names.iter().any(|name| name.ends_with(".msi")));
+        assert!(names.iter().any(|name| name.ends_with(".exe")));
+        assert!(!names.iter().any(|name| name.ends_with(".sig")));
+        assert!(!names.iter().any(|name| name.contains("1.0.2")));
+
+        let signed = find_artifacts(dir.path(), Some("1.0.3"), true);
+        assert_eq!(signed.len(), 3);
     }
 
     #[test]

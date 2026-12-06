@@ -5,7 +5,7 @@ use tauri::State;
 use crate::commands::{blocking, AppState};
 use crate::db::queries::list_provider_links;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
-use crate::domain::github_api::ReleaseInfo;
+use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{BuildInfo, BuildResult, LastVersion};
 use crate::publish;
@@ -27,6 +27,10 @@ fn signing_key(project_id: &str) -> String {
 
 fn signing_password(project_id: &str) -> String {
     format!("build/{project_id}/tauri-signing-password")
+}
+
+fn artifacts_key(project_id: &str) -> String {
+    format!("build/{project_id}/artifacts")
 }
 
 fn signing_configured(state: &AppState, project_id: &str) -> AppResult<bool> {
@@ -80,7 +84,7 @@ pub async fn publish_build(
     project_id: String,
 ) -> AppResult<BuildResult> {
     let (path, info) = build_info(&state, &project_id)?;
-    let command = info.build_command.ok_or_else(|| {
+    let mut command = info.build_command.ok_or_else(|| {
         AppError::new(
             ErrorCode::Config,
             "no se detectó un comando de compilación para este proyecto",
@@ -88,9 +92,16 @@ pub async fn publish_build(
     })?;
 
     let mut envs: Vec<(String, String)> = Vec::new();
+    let mut override_path = None;
+    let mut signing_used = false;
+
     if info.requires_signing {
-        match state.secrets.get(&signing_key(&project_id))? {
+        let stored_key = state.secrets.get(&signing_key(&project_id))?;
+        let env_key = std::env::var("TAURI_SIGNING_PRIVATE_KEY").ok();
+
+        match stored_key.or(env_key) {
             Some(key) => {
+                signing_used = true;
                 envs.push(("TAURI_SIGNING_PRIVATE_KEY".to_string(), key));
                 if let Some(password) = state.secrets.get(&signing_password(&project_id))? {
                     if !password.is_empty() {
@@ -101,17 +112,63 @@ pub async fn publish_build(
                     }
                 }
             }
-            None if std::env::var("TAURI_SIGNING_PRIVATE_KEY").is_err() => {
-                return Err(AppError::new(
-                    ErrorCode::Config,
-                    "este proyecto firma actualizaciones: pega la clave privada de Tauri en Publicar",
-                ));
+            None => {
+                // No key: build installers without updater signing instead of
+                // blocking the GitHub release.
+                let relative = "src-tauri/target/mlagit-nosign.json";
+                let override_file = std::path::Path::new(&path).join(relative);
+                if let Some(parent) = override_file.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(
+                    &override_file,
+                    r#"{"bundle":{"createUpdaterArtifacts":false}}"#,
+                )?;
+                command = with_config_override(&command, relative);
+                override_path = Some(override_file);
             }
-            None => {}
         }
     }
 
-    blocking(move || publish::run(Path::new(&path), &command, &envs)).await
+    let project_path = std::path::PathBuf::from(&path);
+    let cleanup = override_path.clone();
+    let result = blocking(move || publish::run(Path::new(&path), &command, &envs)).await;
+
+    if let Some(cleanup) = cleanup {
+        let _ = std::fs::remove_file(cleanup);
+    }
+
+    let mut result = result?;
+    if result.success {
+        result.artifacts = publish::find_artifacts(
+            &project_path,
+            info.version.as_deref(),
+            signing_used,
+        )
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+
+        let json = serde_json::to_string(&result.artifacts)?;
+        state
+            .db
+            .with(|conn| {
+                crate::db::queries::set_setting(
+                    conn,
+                    &artifacts_key(&project_id),
+                    &json,
+                )
+            })?;
+    }
+    Ok(result)
+}
+
+fn with_config_override(command: &str, relative_path: &str) -> String {
+    if command.trim_start().starts_with("cargo ") {
+        format!("{command} --config {relative_path}")
+    } else {
+        format!("{command} -- --config {relative_path}")
+    }
 }
 
 #[tauri::command]
@@ -159,7 +216,7 @@ pub async fn publish_release(
     state: State<'_, AppState>,
     project_id: String,
     version: String,
-) -> AppResult<ReleaseInfo> {
+) -> AppResult<PublishedRelease> {
     let tag = version.trim().to_string();
     if tag.is_empty()
         || !tag
@@ -172,6 +229,30 @@ pub async fn publish_release(
         ));
     }
 
+    let project = state.git_service().project(&project_id)?;
+    let signing = signing_configured(&state, &project_id)?;
+
+    let stored = state.db.with(|conn| {
+        crate::db::queries::get_setting(conn, &artifacts_key(&project_id))
+    })?;
+    let artifacts: Vec<std::path::PathBuf> = stored
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .map(|paths| {
+            paths
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .filter(|path| path.exists())
+                .collect()
+        })
+        .filter(|paths: &Vec<std::path::PathBuf>| !paths.is_empty())
+        .unwrap_or_else(|| {
+            publish::find_artifacts(
+                Path::new(&project.path),
+                Some(&tag),
+                signing,
+            )
+        });
+
     let target = state
         .git_service()
         .with_repo(&project_id, |repo, _| {
@@ -181,6 +262,12 @@ pub async fn publish_release(
 
     state
         .github_service()
-        .publish_release(&project_id, &tag, &tag, target.as_deref())
+        .publish_release_with_assets(
+            &project_id,
+            &tag,
+            &tag,
+            target.as_deref(),
+            &artifacts,
+        )
         .await
 }

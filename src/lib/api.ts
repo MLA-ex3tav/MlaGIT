@@ -22,6 +22,7 @@ import type {
   ProviderId,
   ProviderInfo,
   ProviderDeployResult,
+  PublishedRelease,
   PullRequestDetail,
   PullRequestSummary,
   RateLimit,
@@ -194,7 +195,10 @@ export const api = {
     commands.publishInfo(projectId),
   publishBuild: (projectId: string): Promise<BuildResult> =>
     commands.publishBuild(projectId),
-  publishRelease: (projectId: string, version: string): Promise<ReleaseInfo> =>
+  publishRelease: (
+    projectId: string,
+    version: string,
+  ): Promise<PublishedRelease> =>
     commands.publishRelease(projectId, version),
   publishLastVersion: (projectId: string): Promise<LastVersion> =>
     commands.publishLastVersion(projectId),

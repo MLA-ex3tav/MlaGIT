@@ -1,9 +1,10 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::{
-    CreatePullRequest, CreateRelease, PullRequestDetail, PullRequestSummary, ReleaseInfo,
-    WorkflowRun,
+    CreatePullRequest, CreateRelease, PublishedRelease, PullRequestDetail, PullRequestSummary,
+    ReleaseInfo, WorkflowRun,
 };
 use crate::projects::ProjectRepo;
 use crate::secrets::{SecretStore, GITHUB_PAT};
@@ -119,6 +120,52 @@ impl GithubService {
         self.client
             .publish_release(&pat, &owner, &repo, tag, name, target)
             .await
+    }
+
+    pub async fn publish_release_with_assets(
+        &self,
+        project_id: &str,
+        tag: &str,
+        name: &str,
+        target_commitish: Option<&str>,
+        artifacts: &[PathBuf],
+    ) -> AppResult<PublishedRelease> {
+        let project = self
+            .repo
+            .find(project_id)?
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "proyecto no encontrado"))?;
+        let (owner, repo, pat) = self.context(project_id)?;
+        let target = target_commitish.or(project.default_branch.as_deref());
+
+        let (release, upload_url) = self
+            .client
+            .publish_release_with_upload_url(&pat, &owner, &repo, tag, name, target)
+            .await?;
+
+        let mut uploaded = Vec::new();
+        let mut errors = Vec::new();
+
+        if let Some(upload_url) = upload_url {
+            for artifact in artifacts {
+                match self.client.upload_asset(&pat, &upload_url, artifact).await {
+                    Ok(asset) => uploaded.push(asset),
+                    Err(error) => {
+                        let label = artifact
+                            .file_name()
+                            .and_then(|value| value.to_str())
+                            .unwrap_or("archivo")
+                            .to_string();
+                        errors.push(format!("{label}: {}", error.message));
+                    }
+                }
+            }
+        }
+
+        Ok(PublishedRelease {
+            release,
+            uploaded,
+            errors,
+        })
     }
 }
 

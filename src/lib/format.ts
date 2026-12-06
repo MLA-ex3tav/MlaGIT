@@ -20,8 +20,7 @@ export function repoSegment(
   return owner && repo ? `${owner}/${repo}` : null;
 }
 
-export function formatDateTime(value: string | number): string {
-  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+export function formatDateTime(value: string | number): string {  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString("es-ES", {
     dateStyle: "medium",
@@ -39,3 +38,7 @@ export const providerTokenUrls: Record<ProviderId, string> = {
 
 export const GITHUB_TOKEN_URL =
   "https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=MlaGIT";
+
+export function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}

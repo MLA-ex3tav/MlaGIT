@@ -56,7 +56,8 @@ En la página principal (**Resumen**) de cada proyecto:
   Native, Flutter): versión editable, **Compilar vX** con el comando adecuado
   (Electron usa `make`/`dist`; Flutter elige el target nativo; Tauri
   `tauri build`) y **Publicar vX en GitHub**, que crea el tag y la release en la
-  branch actual.
+  branch actual y **sube los instaladores del último build** (MSI/EXE y `.sig`
+  solo si firmaste).
 
 La cabecera muestra el framework detectado (con su logo oficial) y accesos
 directos para abrir la carpeta y el repositorio. Debajo, **Última publicada**
@@ -81,12 +82,11 @@ para reducir el número de recuadros.
 
 ### Firma de actualizaciones (Tauri)
 
-Si el proyecto tiene `bundle.createUpdaterArtifacts`, la app pide la clave privada
-de Tauri (`TAURI_SIGNING_PRIVATE_KEY`) antes de compilar. Se guarda en el
-keychain (nunca en la base de datos ni en el frontend) y solo se inyecta al
-proceso de build, junto con su contraseña si la tiene. También se detecta la
-variable de entorno si ya está definida; sin clave, **Compilar** queda
-deshabilitado.
+Si el proyecto tiene `bundle.createUpdaterArtifacts`, la app usa la clave privada
+de Tauri (`TAURI_SIGNING_PRIVATE_KEY`) si la configuras, y la guarda en el
+keychain (solo se inyecta al proceso de build). Si no hay clave, compila sin
+artefactos de updater: los instaladores se generan igual y se pueden subir a
+GitHub. También se detecta la variable de entorno si ya está definida.
 
 ## Scripts
 
@@ -144,8 +144,8 @@ deshabilitado.
 - **`A public key has been found, but no private key`**: el proyecto Tauri firma
   actualizaciones (`createUpdaterArtifacts`). Pega la clave privada en
   **Publicar → Firma de actualizaciones** o define `TAURI_SIGNING_PRIVATE_KEY`
-  antes de abrir MlaGIT. Si no conservas la clave, genera otra con
-  `npm run tauri signer generate` y actualiza la `pubkey` del proyecto.
+  antes de abrir MlaGIT. Si no la tienes, MlaGIT compila sin `.sig` y sube los
+  instaladores a GitHub igualmente.
 
 ## Documentación
 

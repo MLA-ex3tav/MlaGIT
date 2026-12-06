@@ -56,7 +56,7 @@ export const commands = {
 	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
 	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
 	publishBuild: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId }, options),
-	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseInfo_Serialize>("publish_release", { projectId, version }, options),
+	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
 	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
 	publishSetSigning: (projectId: string, key: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_set_signing", { projectId, key, password }, options),
 	publishClearSigning: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_clear_signing", { projectId }, options),
@@ -131,6 +131,7 @@ export type BuildResult_Deserialize = {
 	output: string,
 	durationMs: number,
 	exitCode?: number | null,
+	artifacts: string[],
 };
 
 export type BuildResult_Serialize = {
@@ -139,6 +140,7 @@ export type BuildResult_Serialize = {
 	output: string,
 	durationMs: number,
 	exitCode: number | null,
+	artifacts: string[],
 };
 
 export type CheckRun = CheckRun_Serialize | CheckRun_Deserialize;
@@ -473,6 +475,20 @@ export type ProviderInfo_Serialize = {
 	enabled: boolean,
 	hasToken: boolean,
 	accountLabel: string | null,
+};
+
+export type PublishedRelease = PublishedRelease_Serialize | PublishedRelease_Deserialize;
+
+export type PublishedRelease_Deserialize = {
+	release: ReleaseInfo_Deserialize,
+	uploaded: string[],
+	errors: string[],
+};
+
+export type PublishedRelease_Serialize = {
+	release: ReleaseInfo_Serialize,
+	uploaded: string[],
+	errors: string[],
 };
 
 export type PullRequestDetail = PullRequestDetail_Serialize | PullRequestDetail_Deserialize;

@@ -94,6 +94,14 @@ pub struct RateLimit {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PublishedRelease {
+    pub release: ReleaseInfo,
+    pub uploaded: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct DetectedGithubToken {
     pub source: String,
     pub masked: String,

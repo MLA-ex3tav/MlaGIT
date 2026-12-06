@@ -65,13 +65,17 @@ describe("PublishPanel", () => {
       url: "https://demo.vercel.app",
     });
     vi.mocked(api.publishRelease).mockResolvedValue({
-      tag: "v0.2.0",
-      name: "v0.2.0",
-      draft: false,
-      prerelease: false,
-      createdAt: "2026-12-06T00:00:00Z",
-      url: "https://github.com/mla/demo/releases/tag/v0.2.0",
-      body: null,
+      release: {
+        tag: "v0.2.0",
+        name: "v0.2.0",
+        draft: false,
+        prerelease: false,
+        createdAt: "2026-12-06T00:00:00Z",
+        url: "https://github.com/mla/demo/releases/tag/v0.2.0",
+        body: null,
+      },
+      uploaded: ["app_0.2.0_x64.msi"],
+      errors: [],
     });
     vi.mocked(api.publishBuild).mockResolvedValue({
       success: true,
@@ -79,6 +83,7 @@ describe("PublishPanel", () => {
       output: "ok",
       durationMs: 1200,
       exitCode: 0,
+      artifacts: ["C:/bundle/app_0.2.0_x64.msi"],
     });
   });
 
@@ -125,6 +130,9 @@ describe("PublishPanel", () => {
       await screen.findByRole("button", { name: /compilar v0\.2\.0/i }),
     );
     expect(api.publishBuild).toHaveBeenCalledWith("p1");
+    expect(
+      screen.getByText(/app_0\.2\.0_x64\.msi/i),
+    ).toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", {
@@ -132,6 +140,9 @@ describe("PublishPanel", () => {
       }),
     );
     expect(api.publishRelease).toHaveBeenCalledWith("p1", "0.2.0");
+    expect(
+      await screen.findByText(/archivos subidos a github/i),
+    ).toBeInTheDocument();
   });
 
   it("muestra la última versión y sugiere el siguiente parche/menor/mayor", async () => {    const user = userEvent.setup();
@@ -180,7 +191,7 @@ describe("PublishPanel", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /compilar v0\.2\.0/i }),
-    ).toBeDisabled();
+    ).not.toBeDisabled();
 
     await user.type(
       screen.getByPlaceholderText(/clave privada/i),
