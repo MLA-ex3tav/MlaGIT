@@ -1178,6 +1178,47 @@ fn sort_newest_first(files: &mut [std::path::PathBuf]) {
     });
 }
 
+/// Manifest consumed by the mobile app updater (`latest.json` in the release).
+pub fn mobile_manifest(
+    tag: &str,
+    release_url: &str,
+    published_at: &str,
+    owner: &str,
+    repo: &str,
+    assets: &[ReleaseAsset],
+) -> (String, Vec<u8>) {
+    let entries: Vec<serde_json::Value> = assets
+        .iter()
+        .filter(|asset| asset.name.to_lowercase().ends_with(".apk"))
+        .map(|asset| {
+            let size = std::fs::metadata(&asset.path)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            serde_json::json!({
+                "name": asset.name,
+                "browser_download_url": format!(
+                    "https://github.com/{owner}/{repo}/releases/download/{tag}/{}",
+                    asset.name
+                ),
+                "size": size,
+            })
+        })
+        .collect();
+
+    let manifest = serde_json::json!({
+        "tag_name": tag,
+        "name": tag,
+        "body": "Publicado con MlaGIT",
+        "html_url": release_url,
+        "published_at": published_at,
+        "assets": entries,
+    });
+    (
+        "latest.json".to_string(),
+        serde_json::to_vec_pretty(&manifest).unwrap_or_default(),
+    )
+}
+
 /// Builds the `latest.json` manifest used by the Tauri updater. Returns
 /// `None` when there are no signed installers to advertise.
 pub fn latest_manifest(
@@ -1924,6 +1965,35 @@ mod tests {
             format!("{}-1.0.3.apk", app_name(dir.path()))
         );
         assert_eq!(assets[0].path, apk);
+    }
+
+    #[test]
+    fn builds_the_mobile_latest_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let apk = dir.path().join("App-1.0.5.apk");
+        fs::write(&apk, "apk").unwrap();
+
+        let (name, bytes) = mobile_manifest(
+            "1.0.5",
+            "https://github.com/mla/demo/releases/tag/1.0.5",
+            "2026-12-07T10:00:00Z",
+            "mla",
+            "demo",
+            &[ReleaseAsset {
+                path: apk,
+                name: "App-1.0.5.apk".to_string(),
+            }],
+        );
+
+        assert_eq!(name, "latest.json");
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["tag_name"], "1.0.5");
+        assert_eq!(json["assets"][0]["name"], "App-1.0.5.apk");
+        assert_eq!(json["assets"][0]["size"], 3);
+        assert_eq!(
+            json["assets"][0]["browser_download_url"],
+            "https://github.com/mla/demo/releases/download/1.0.5/App-1.0.5.apk"
+        );
     }
 
     #[test]

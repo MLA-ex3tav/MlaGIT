@@ -433,6 +433,11 @@ pub async fn publish_release(
         })?
         .filter(|branch| !branch.is_empty());
 
+    let mobile = matches!(
+        info.kind.as_str(),
+        "capacitor" | "expo" | "react-native" | "flutter"
+    );
+
     state
         .github_service()
         .publish_release_with_assets(
@@ -441,6 +446,7 @@ pub async fn publish_release(
             &tag,
             target.as_deref(),
             &assets,
+            mobile,
         )
         .await
 }

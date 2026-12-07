@@ -129,6 +129,7 @@ impl GithubService {
         name: &str,
         target_commitish: Option<&str>,
         assets: &[ReleaseAsset],
+        mobile: bool,
     ) -> AppResult<PublishedRelease> {
         let project = self
             .repo
@@ -145,9 +146,20 @@ impl GithubService {
         let mut uploads = assets.to_vec();
         let mut temp_manifest = None;
 
-        if let Some((file_name, bytes)) =
+        let manifest = if mobile {
+            Some(crate::publish::mobile_manifest(
+                tag,
+                &release.url,
+                &release.created_at,
+                &owner,
+                &repo,
+                assets,
+            ))
+        } else {
             crate::publish::latest_manifest(tag, &owner, &repo, assets)
-        {
+        };
+
+        if let Some((file_name, bytes)) = manifest {
             let path = std::env::temp_dir().join(format!(
                 "mlagit-{}-{file_name}",
                 uuid::Uuid::new_v4()
