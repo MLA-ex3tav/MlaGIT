@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "mlagit": {
+        "type": "local",
+        "command": ["node", "D:\\Projects\\MlaGIT\\mcp\\mlagit-server.mjs"],
+        "cwd": "D:\\Projects\\MlaGIT",
+        "protocol": "legacy",
+        "timeout": {
+          "startup": 30000,
+          "catalog": 30000,
+          "execution": 43200000
+        }
+      }
+    }
+  }
+}

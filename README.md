@@ -192,6 +192,30 @@ archivos del release, `build.log` y `manifest.json`. La carpeta se añade sola a
 - La app solo acepta repos de los owners de tu cuenta u organizaciones cuando
   la allowlist está configurada.
 
+## MCP (opencode)
+
+`opencode.json` registra el servidor local **`mlagit`** (`mcp/mlagit-server.mjs`),
+que expone los comandos de la app como herramientas MCP. Habla con MlaGIT por
+CDP, así que usa el mismo backend, base de datos y keychain.
+
+Inicia la app con el puerto de depuración:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File mcp/start-mlagit.ps1
+```
+
+Herramientas: `status`, `list_projects`, `publish_info`, `last_version`,
+`simulate_update`, `build`, `release`, `github_releases`, `github_rate_limit`,
+`git_status`, `git_log`, `import_signing`, `clear_signing` y
+`generate_signing`. En todas, `project` acepta **nombre, ruta o id**.
+
+`build` y `release` son acciones reales; revisa antes `publish_info`,
+`last_version` y `simulate_update`. OpenCode recarga la configuración en
+caliente; si el servidor no aparece, usa `/reload`.
+
+> La configuración usa rutas absolutas a `D:\Projects\MlaGIT`; ajústalas si
+> mueves el repositorio.
+
 ## Solución de problemas
 
 - **La ventana no abre y el log dice `Found another Vite dev process for this
