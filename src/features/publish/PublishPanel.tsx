@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ProviderIcon } from "@/components/brand-icon";
 import { ErrorState, LoadingState } from "@/components/state";
+import { TaskProgress } from "@/components/task-progress";
 import { api, toAppError } from "@/lib/api";
 import type {
   BuildResult,
@@ -17,6 +18,7 @@ import type {
   ProviderDeployResult,
   ProviderId,
   PublishedRelease,
+  UpdateSimulation,
 } from "@/lib/bindings";
 import { fileName, formatDateTime, providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
@@ -43,6 +45,35 @@ function InlineLink({
   );
 }
 
+function SimRow({
+  label,
+  value,
+  ok,
+}: {
+  label: string;
+  value: string;
+  ok?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span
+        className={cn(
+          "min-w-0 truncate font-mono",
+          ok === true
+            ? "text-success"
+            : ok === false
+              ? "text-destructive"
+              : "text-foreground",
+        )}
+        title={value}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
 export function PublishPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const info = usePublishInfo(project.id);
@@ -56,6 +87,7 @@ export function PublishPanel({ project }: { project: Project }) {
     useState<ProviderDeployResult | null>(null);
   const [signingKey, setSigningKey] = useState("");
   const [signingPassword, setSigningPassword] = useState("");
+  const [simulation, setSimulation] = useState<UpdateSimulation | null>(null);
 
   useEffect(() => {
     if (initialized.current || !info.isFetched || !last.isFetched) return;
@@ -99,6 +131,23 @@ export function PublishPanel({ project }: { project: Project }) {
         queryKey: ["publish", project.id],
       });
       void queryClient.invalidateQueries({ queryKey: ["github"] });
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  const simulateUpdate = useMutation({
+    mutationFn: () => api.publishSimulateUpdate(project.id),
+    onSuccess: (result) => {
+      setSimulation(result);
+      if (!result.reachable) {
+        toast.error(result.error ?? strings.publish.simulateFailed);
+      } else if (!result.keyMatches || !result.signatureValid) {
+        toast.error(strings.publish.simulateSignatureFailed);
+      } else if (!result.updateAvailable) {
+        toast.info(strings.publish.simulateUpToDate);
+      } else {
+        toast.success(strings.publish.simulateOk);
+      }
     },
     onError: (error) => toast.error(toAppError(error).message),
   });
@@ -260,6 +309,14 @@ export function PublishPanel({ project }: { project: Project }) {
             </div>
           )}
 
+          {deploy.isPending ? (
+            <TaskProgress
+              label={`${strings.publish.deploying} ${
+                deploy.variables ? providerLabels[deploy.variables] : ""
+              }`.trim()}
+            />
+          ) : null}
+
           {deployResult ? (
             <p className="text-[12.5px]">
               {deployResult.message}
@@ -298,7 +355,7 @@ export function PublishPanel({ project }: { project: Project }) {
               size="lg"
               variant="outline"
               onClick={() => build.mutate()}
-              disabled={build.isPending || !canBuild}
+              disabled={build.isPending || publishRelease.isPending || !canBuild}
             >
               {build.isPending
                 ? strings.publish.building
@@ -307,13 +364,44 @@ export function PublishPanel({ project }: { project: Project }) {
             <Button
               size="lg"
               onClick={() => publishRelease.mutate()}
-              disabled={publishRelease.isPending || !version.trim()}
+              disabled={
+                publishRelease.isPending || build.isPending || !version.trim()
+              }
             >
               {publishRelease.isPending
                 ? strings.publish.releasing
                 : `${strings.publish.release} ${releaseTag}`}
             </Button>
+            {info.data?.kind === "tauri" ? (
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => simulateUpdate.mutate()}
+                disabled={
+                  simulateUpdate.isPending ||
+                  build.isPending ||
+                  publishRelease.isPending
+                }
+              >
+                {simulateUpdate.isPending
+                  ? strings.publish.simulating
+                  : strings.publish.simulate}
+              </Button>
+            ) : null}
           </div>
+
+          {build.isPending ? (
+            <TaskProgress
+              label={`${strings.publish.compiling}${versionLabel}`}
+              detail={info.data?.buildCommand}
+            />
+          ) : null}
+
+          {publishRelease.isPending ? (
+            <TaskProgress
+              label={`${strings.publish.publishing} ${releaseTag}`}
+            />
+          ) : null}
 
           {last.data?.version ? (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -597,6 +685,97 @@ export function PublishPanel({ project }: { project: Project }) {
               {release.errors.length > 0 ? (
                 <p className="text-[11.5px] text-destructive">
                   {release.errors.join(" · ")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {simulation ? (
+            <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/40 p-3.5">
+              <p
+                className={cn(
+                  "text-[13px] font-medium",
+                  !simulation.reachable ||
+                    !simulation.keyMatches ||
+                    !simulation.signatureValid
+                    ? "text-destructive"
+                    : simulation.updateAvailable
+                      ? "text-success"
+                      : "text-muted-foreground",
+                )}
+              >
+                {!simulation.reachable
+                  ? strings.publish.simulateFailed
+                  : !simulation.keyMatches || !simulation.signatureValid
+                    ? strings.publish.simulateSignatureFailed
+                    : simulation.updateAvailable
+                      ? strings.publish.simulateOk
+                      : strings.publish.simulateUpToDate}
+              </p>
+              <div className="space-y-1 text-[11.5px]">
+                <SimRow
+                  label={strings.publish.simEndpoint}
+                  value={simulation.reachable ? "OK" : "—"}
+                  ok={simulation.reachable}
+                />
+                <SimRow
+                  label={strings.publish.simInstalled}
+                  value={
+                    simulation.installedVersion ??
+                    simulation.currentVersion ??
+                    "—"
+                  }
+                />
+                <SimRow
+                  label={strings.publish.simLatest}
+                  value={simulation.latestVersion ?? "—"}
+                />
+                <SimRow
+                  label={strings.publish.simUpdate}
+                  value={
+                    simulation.updateAvailable
+                      ? strings.publish.simYes
+                      : strings.publish.simNo
+                  }
+                  ok={simulation.updateAvailable}
+                />
+                <SimRow
+                  label={strings.publish.simAsset}
+                  value={
+                    simulation.assetUrl
+                      ? `${fileName(simulation.assetUrl)}${
+                          simulation.assetSize
+                            ? ` · ${(simulation.assetSize / 1048576).toFixed(1)} MB`
+                            : ""
+                        }`
+                      : "—"
+                  }
+                />
+                <SimRow
+                  label={strings.publish.simKey}
+                  value={`${simulation.signatureKeyId ?? "?"} / ${
+                    simulation.publicKeyId ?? "?"
+                  }`}
+                  ok={simulation.keyMatches}
+                />
+                <SimRow
+                  label={strings.publish.simSignature}
+                  value={
+                    simulation.signatureValid
+                      ? strings.publish.simValid
+                      : strings.publish.simInvalid
+                  }
+                  ok={simulation.signatureValid}
+                />
+              </div>
+              {simulation.error ? (
+                <p className="text-[11px] text-destructive">
+                  {simulation.error}
+                </p>
+              ) : null}
+              {simulation.notes ? (
+                <p className="text-[11px] text-muted-foreground">
+                  {simulation.notes}
                 </p>
               ) : null}
             </div>

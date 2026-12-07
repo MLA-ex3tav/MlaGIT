@@ -58,6 +58,7 @@ export const commands = {
 	publishBuild: (projectId: string, version: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
 	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
+	publishSimulateUpdate: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<UpdateSimulation_Serialize>("publish_simulate_update", { projectId }, options),
 	publishSetSigning: (projectId: string, key: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_set_signing", { projectId, key, password }, options),
 	publishClearSigning: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_clear_signing", { projectId }, options),
 	publishImportSigning: (projectId: string, path: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_import_signing", { projectId, path, password }, options),
@@ -595,6 +596,46 @@ export type SigningCandidate_Serialize = {
 };
 
 export type SyncOutcome = "up-to-date" | "fast-forward" | "merged" | "conflicted";
+
+export type UpdateSimulation = UpdateSimulation_Serialize | UpdateSimulation_Deserialize;
+
+export type UpdateSimulation_Deserialize = {
+	endpoint: string,
+	reachable: boolean,
+	currentVersion?: string | null,
+	installedVersion?: string | null,
+	latestVersion?: string | null,
+	publishedAt?: string | null,
+	updateAvailable: boolean,
+	platform?: string | null,
+	assetUrl?: string | null,
+	assetSize?: number | null,
+	signatureKeyId?: string | null,
+	publicKeyId?: string | null,
+	keyMatches: boolean,
+	signatureValid: boolean,
+	notes?: string | null,
+	error?: string | null,
+};
+
+export type UpdateSimulation_Serialize = {
+	endpoint: string,
+	reachable: boolean,
+	currentVersion: string | null,
+	installedVersion: string | null,
+	latestVersion: string | null,
+	publishedAt: string | null,
+	updateAvailable: boolean,
+	platform: string | null,
+	assetUrl: string | null,
+	assetSize: number | null,
+	signatureKeyId: string | null,
+	publicKeyId: string | null,
+	keyMatches: boolean,
+	signatureValid: boolean,
+	notes: string | null,
+	error: string | null,
+};
 
 export type WorkflowRun = WorkflowRun_Serialize | WorkflowRun_Deserialize;
 

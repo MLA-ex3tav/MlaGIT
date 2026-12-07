@@ -71,3 +71,24 @@ pub struct LastVersion {
     pub source: Option<String>,
     pub url: Option<String>,
 }
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSimulation {
+    pub endpoint: String,
+    pub reachable: bool,
+    pub current_version: Option<String>,
+    pub installed_version: Option<String>,
+    pub latest_version: Option<String>,
+    pub published_at: Option<String>,
+    pub update_available: bool,
+    pub platform: Option<String>,
+    pub asset_url: Option<String>,
+    pub asset_size: Option<u32>,
+    pub signature_key_id: Option<String>,
+    pub public_key_id: Option<String>,
+    pub key_matches: bool,
+    pub signature_valid: bool,
+    pub notes: Option<String>,
+    pub error: Option<String>,
+}

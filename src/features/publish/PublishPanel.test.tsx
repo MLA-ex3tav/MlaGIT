@@ -24,6 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       publishClearSigning: vi.fn(),
       publishImportSigning: vi.fn(),
       publishGenerateSigning: vi.fn(),
+      publishSimulateUpdate: vi.fn(),
       providersDeploy: vi.fn(),
     },
   };
@@ -225,5 +226,54 @@ describe("PublishPanel", () => {
       "clave-secreta",
       undefined,
     );
+  });
+
+  it("simula la actualización y verifica la firma", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "0.2.0",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      requiresSigning: true,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "0.1.0",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/0.1.0",
+      webProviders: [],
+    });
+    vi.mocked(api.publishSimulateUpdate).mockResolvedValue({
+      endpoint: "https://example.test/latest.json",
+      reachable: true,
+      currentVersion: "0.2.0",
+      installedVersion: "0.1.0",
+      latestVersion: "0.2.0",
+      publishedAt: "2026-12-06T23:31:15Z",
+      updateAvailable: true,
+      platform: "windows-x86_64",
+      assetUrl: "https://example.test/FicaTostadoresAPPv2-0.2.0.exe",
+      assetSize: 5277613,
+      signatureKeyId: "704373B4C0D4BF53",
+      publicKeyId: "704373B4C0D4BF53",
+      keyMatches: true,
+      signatureValid: true,
+      notes: "",
+      error: null,
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("button", { name: /simular actualización/i }),
+    );
+
+    expect(api.publishSimulateUpdate).toHaveBeenCalledWith("p1");
+    expect(await screen.findByText(/simulación ok/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/704373B4C0D4BF53 \/ 704373B4C0D4BF53/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/válida/i)).toBeInTheDocument();
   });
 });

@@ -9,7 +9,9 @@ use serde::Deserialize;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult, ReleaseAsset, SigningCandidate};
+use crate::domain::publish::{
+    BuildInfo, BuildResult, ReleaseAsset, SigningCandidate, UpdateSimulation,
+};
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_OUTPUT_BYTES: usize = 16_000;
@@ -401,6 +403,277 @@ pub fn write_public_key(project_path: &Path, public_key: &str) -> AppResult<Path
 
     std::fs::write(&path, raw.replacen(current, public_key, 1))?;
     Ok(path)
+}
+
+pub fn tauri_product_name(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value
+        .pointer("/productName")
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+}
+
+pub fn updater_endpoint(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value
+        .pointer("/plugins/updater/endpoints/0")
+        .or_else(|| value.pointer("/tauri/updater/endpoints/0"))
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+}
+
+pub fn updater_public_key(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value
+        .pointer("/plugins/updater/pubkey")
+        .or_else(|| value.pointer("/tauri/updater/pubkey"))
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+}
+
+/// Installed app version, read from the Windows uninstall registry.
+#[cfg(windows)]
+pub fn installed_version(project_path: &Path) -> Option<String> {
+    let product = tauri_product_name(project_path)?;
+    let escaped = product.replace('\'', "''");
+    let script = format!(
+        "$paths = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq '{escaped}' }} | Select-Object -First 1 -ExpandProperty DisplayVersion"
+    );
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!version.is_empty()).then_some(version)
+}
+
+#[cfg(not(windows))]
+pub fn installed_version(_project_path: &Path) -> Option<String> {
+    None
+}
+
+pub fn version_is_newer(latest: &str, current: &str) -> bool {
+    match (parse_version(latest), parse_version(current)) {
+        (Some(latest), Some(current)) => latest > current,
+        _ => latest.trim() != current.trim(),
+    }
+}
+
+fn decode_base64_text(value: &str) -> String {
+    let trimmed = value.trim();
+    base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .filter(|text| text.contains("untrusted comment"))
+        .unwrap_or_else(|| trimmed.to_string())
+}
+
+pub fn signature_key_id(value: &str) -> Option<String> {
+    let text = decode_base64_text(value);
+    let line = text.lines().nth(1)?;
+    let blob = base64::engine::general_purpose::STANDARD
+        .decode(line.trim())
+        .ok()?;
+    if blob.len() < 10 {
+        return None;
+    }
+    let mut id = blob[2..10].to_vec();
+    id.reverse();
+    Some(id.iter().map(|byte| format!("{byte:02X}")).collect())
+}
+
+pub fn verify_update_signature(
+    public_key: &str,
+    signature: &str,
+    data: &[u8],
+) -> AppResult<()> {
+    let public_text = decode_base64_text(public_key);
+    let public = if public_text.starts_with("untrusted comment") {
+        minisign_verify::PublicKey::decode(&public_text)
+    } else {
+        minisign_verify::PublicKey::from_base64(public_key.trim())
+    }
+    .map_err(|error| {
+        AppError::new(ErrorCode::Config, "pubkey de updater inválida")
+            .with_details(error.to_string())
+    })?;
+
+    let signature_text = decode_base64_text(signature);
+    let signature = minisign_verify::Signature::decode(&signature_text).map_err(|error| {
+        AppError::new(ErrorCode::Config, "firma de actualización inválida")
+            .with_details(error.to_string())
+    })?;
+
+    public.verify(data, &signature, true).map_err(|error| {
+        AppError::new(
+            ErrorCode::Config,
+            "la firma no verifica con la pubkey del proyecto",
+        )
+        .with_details(error.to_string())
+    })
+}
+
+#[derive(Clone, Deserialize)]
+struct PlatformEntry {
+    signature: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct LatestManifest {
+    version: String,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    pub_date: Option<String>,
+    #[serde(default)]
+    platforms: HashMap<String, PlatformEntry>,
+}
+
+fn select_platform(
+    platforms: &HashMap<String, PlatformEntry>,
+) -> Option<(String, PlatformEntry)> {
+    let preferred: &[&str] = if cfg!(windows) {
+        &["windows-x86_64", "windows-x86_64-msi"]
+    } else if cfg!(target_os = "macos") {
+        &["darwin-aarch64", "darwin-x86_64"]
+    } else {
+        &["linux-x86_64"]
+    };
+
+    for key in preferred {
+        if let Some(entry) = platforms.get(*key) {
+            return Some(((*key).to_string(), entry.clone()));
+        }
+    }
+    platforms
+        .iter()
+        .next()
+        .map(|(key, entry)| (key.clone(), entry.clone()))
+}
+
+/// End-to-end check of the updater: fetches `latest.json`, compares the
+/// installed version, downloads the installer and verifies its signature with
+/// the project pubkey. It never installs anything.
+pub async fn simulate_update(
+    project_path: &Path,
+    endpoint: &str,
+    current_version: Option<&str>,
+    installed_version: Option<&str>,
+) -> UpdateSimulation {
+    let mut report = UpdateSimulation {
+        endpoint: endpoint.to_string(),
+        current_version: current_version.map(str::to_string),
+        installed_version: installed_version.map(str::to_string),
+        ..UpdateSimulation::default()
+    };
+
+    let client = match reqwest::Client::builder()
+        .user_agent("MlaGIT-update-simulator")
+        .timeout(Duration::from_secs(120))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            report.error = Some(format!("no se pudo crear el cliente HTTP: {error}"));
+            return report;
+        }
+    };
+
+    let response = match client.get(endpoint).send().await {
+        Ok(response) => response,
+        Err(error) => {
+            report.error = Some(format!("no se pudo leer latest.json: {error}"));
+            return report;
+        }
+    };
+    if !response.status().is_success() {
+        report.error = Some(format!(
+            "latest.json respondió HTTP {}",
+            response.status().as_u16()
+        ));
+        return report;
+    }
+    let manifest: LatestManifest = match response.json().await {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            report.error = Some(format!("latest.json no es válido: {error}"));
+            return report;
+        }
+    };
+
+    report.reachable = true;
+    report.latest_version = Some(manifest.version.clone());
+    report.notes = manifest.notes;
+    report.published_at = manifest.pub_date;
+
+    let baseline = installed_version.or(current_version);
+    report.update_available = baseline
+        .map(|version| version_is_newer(&manifest.version, version))
+        .unwrap_or(true);
+
+    let Some((platform, entry)) = select_platform(&manifest.platforms) else {
+        report.error = Some("latest.json no incluye una plataforma para este sistema".to_string());
+        return report;
+    };
+    report.platform = Some(platform);
+    report.asset_url = Some(entry.url.clone());
+
+    let project_public_key = updater_public_key(project_path);
+    report.public_key_id = project_public_key.as_deref().and_then(public_key_id);
+    report.signature_key_id = signature_key_id(&entry.signature);
+    report.key_matches = matches!(
+        (&report.public_key_id, &report.signature_key_id),
+        (Some(public), Some(signature)) if public == signature
+    );
+
+    let asset = match client.get(&entry.url).send().await {
+        Ok(asset) => asset,
+        Err(error) => {
+            report.error = Some(format!("no se pudo descargar el instalador: {error}"));
+            return report;
+        }
+    };
+    if !asset.status().is_success() {
+        report.error = Some(format!(
+            "el instalador respondió HTTP {}",
+            asset.status().as_u16()
+        ));
+        return report;
+    }
+    let bytes = match asset.bytes().await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            report.error = Some(format!("no se pudo leer el instalador: {error}"));
+            return report;
+        }
+    };
+    report.asset_size = Some(bytes.len() as u32);
+
+    match project_public_key {
+        Some(public_key) => {
+            match verify_update_signature(&public_key, &entry.signature, &bytes) {
+                Ok(()) => report.signature_valid = true,
+                Err(error) => {
+                    let details = error.details.filter(|value| !value.is_empty());
+                    report.error = Some(match details {
+                        Some(details) => format!("la firma no verifica: {details}"),
+                        None => format!("la firma no verifica: {}", error.message),
+                    });
+                }
+            }
+        }
+        None => report.error = Some("el proyecto no tiene pubkey de updater".to_string()),
+    }
+
+    report
 }
 
 fn detect_framework(
@@ -1871,6 +2144,49 @@ mod tests {
         assert!(pubspec.contains("version: 1.0.4+10004"));
 
         assert!(set_project_version(dir.path(), "1.0.4/../x").is_err());
+    }
+
+    #[test]
+    fn compares_update_versions() {
+        assert!(version_is_newer("1.0.4", "1.0.3"));
+        assert!(version_is_newer("v2.0.0", "1.9.9"));
+        assert!(version_is_newer("1.1.0", "1.0.9"));
+        assert!(!version_is_newer("1.0.4", "1.0.4"));
+        assert!(!version_is_newer("1.0.3", "1.0.4"));
+    }
+
+    #[test]
+    fn verifies_a_minisign_signature() {
+        let public_key =
+            "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        let signature = "untrusted comment: signature from minisign secret key
+RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=
+trusted comment: timestamp:1555779966\tfile:test
+QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==";
+
+        let result = verify_update_signature(public_key, signature, b"test");
+        assert!(result.is_ok(), "{result:?}");
+        assert!(verify_update_signature(public_key, signature, b"other").is_err());
+        assert!(signature_key_id(signature).is_some());
+        assert_eq!(signature_key_id(signature).unwrap().len(), 16);
+    }
+
+    #[test]
+    fn reads_updater_settings_from_tauri_conf() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
+        std::fs::write(
+            dir.path().join("src-tauri/tauri.conf.json"),
+            r#"{"productName":"Demo","plugins":{"updater":{"pubkey":"PUB","endpoints":["https://example.test/latest.json"]}}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(tauri_product_name(dir.path()).as_deref(), Some("Demo"));
+        assert_eq!(
+            updater_endpoint(dir.path()).as_deref(),
+            Some("https://example.test/latest.json")
+        );
+        assert_eq!(updater_public_key(dir.path()).as_deref(), Some("PUB"));
     }
 
     #[test]

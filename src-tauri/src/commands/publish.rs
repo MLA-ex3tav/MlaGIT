@@ -7,7 +7,9 @@ use crate::db::queries::list_provider_links;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, BuildResult, GeneratedSigning, LastVersion, ReleaseAsset};
+use crate::domain::publish::{
+    BuildInfo, BuildResult, GeneratedSigning, LastVersion, ReleaseAsset, UpdateSimulation,
+};
 use crate::publish;
 
 fn build_info(state: &AppState, project_id: &str) -> AppResult<(String, BuildInfo)> {
@@ -75,6 +77,30 @@ pub async fn publish_last_version(
         version,
         url: None,
     })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn publish_simulate_update(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<UpdateSimulation> {
+    let (path, info) = build_info(&state, &project_id)?;
+    let endpoint = publish::updater_endpoint(Path::new(&path)).ok_or_else(|| {
+        AppError::new(
+            ErrorCode::Config,
+            "el proyecto no tiene un endpoint de updater en tauri.conf.json",
+        )
+    })?;
+    let installed = publish::installed_version(Path::new(&path));
+
+    Ok(publish::simulate_update(
+        Path::new(&path),
+        &endpoint,
+        info.version.as_deref(),
+        installed.as_deref(),
+    )
+    .await)
 }
 
 #[tauri::command]

@@ -86,6 +86,22 @@ el framework. Así los instaladores y el APK salen con `X`. Ese cambio queda en
 el working tree: haz **commit y push antes de publicar** para que el tag apunte a
 la versión correcta.
 
+### Simulación de actualización
+
+En **Publicar → Simular actualización** (Tauri) se comprueba el actualizador
+real sin instalar nada:
+
+- descarga el `latest.json` del endpoint configurado,
+- compara la versión **instalada** (registro de Windows) con la publicada,
+- descarga el instalador y muestra su tamaño,
+- compara la clave de la firma con la `pubkey` del proyecto,
+- y **verifica criptográficamente** la firma del EXE.
+
+El resultado muestra `latest.json`, versión instalada/disponible, instalador,
+key ids y si la firma es válida. Si el `.sig` no corresponde al EXE actual o a la
+`pubkey`, la simulación lo marca en rojo antes de que el usuario intente
+actualizar.
+
 La cabecera muestra el framework detectado (con su logo oficial) y accesos
 directos para abrir la carpeta y el repositorio. Debajo, **Última publicada**
 indica la release más reciente (GitHub o tag local) y **Última compilada** la

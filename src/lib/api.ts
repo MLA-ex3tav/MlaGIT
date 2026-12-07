@@ -28,6 +28,7 @@ import type {
   PullRequestSummary,
   RateLimit,
   ReleaseInfo,
+  UpdateSimulation,
   WorkflowRun,
   WorktreeStatus,
 } from "@/lib/bindings";
@@ -203,6 +204,8 @@ export const api = {
     commands.publishRelease(projectId, version),
   publishLastVersion: (projectId: string): Promise<LastVersion> =>
     commands.publishLastVersion(projectId),
+  publishSimulateUpdate: (projectId: string): Promise<UpdateSimulation> =>
+    commands.publishSimulateUpdate(projectId),
   publishSetSigning: (
     projectId: string,
     key: string,

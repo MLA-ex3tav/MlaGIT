@@ -15,6 +15,11 @@
       la guarda en el keychain y actualiza la `pubkey`.
 - [ ] Importar un `client_secret...json` de Google se rechaza con un mensaje
       claro.
+- [ ] "Simular actualización" descarga `latest.json`, compara la versión
+      instalada, descarga el instalador y verifica la firma.
+- [ ] Un `.sig` de otro archivo o de otra clave se marca en rojo antes de
+      actualizar.
+- [ ] `latest.json` se sube sin BOM (el updater de Tauri lo rechaza).
 - [ ] Con la clave configurada, el build genera también los `.sig` y el
       `latest.json` del actualizador, y el release los sube.
 - [ ] "Publicar en GitHub" crea el release y sube los archivos del último

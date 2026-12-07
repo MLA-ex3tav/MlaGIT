@@ -220,6 +220,9 @@ export const strings = {
   publish: {
     title: "Compilar y publicar",
     details: "Detalles técnicos",
+    compiling: "Compilando",
+    publishing: "Publicando",
+    deploying: "Desplegando en",
     signingReady: "Configurada",
     signingPending: "Sin clave",
     version: "Versión",
@@ -279,6 +282,25 @@ export const strings = {
     mobileHint:
       "App móvil: la compilación genera un APK y lo archiva para subirlo al release.",
     uploaded: "Archivos subidos a GitHub",
+    simulate: "Simular actualización",
+    simulating: "Simulando…",
+    simulateOk: "Simulación OK: la actualización se instalaría correctamente.",
+    simulateFailed: "La simulación falló: no se pudo leer la actualización.",
+    simulateSignatureFailed:
+      "La simulación falló: la firma o la clave no coinciden.",
+    simulateUpToDate:
+      "No hay una actualización nueva: la versión instalada es la última.",
+    simEndpoint: "latest.json",
+    simInstalled: "Instalada",
+    simLatest: "Disponible",
+    simUpdate: "Actualización",
+    simYes: "sí",
+    simNo: "no",
+    simAsset: "Instalador",
+    simKey: "Firma / proyecto",
+    simSignature: "Firma",
+    simValid: "válida",
+    simInvalid: "inválida",
     savedTo: "Guardado en",
     openFolder: "Abrir carpeta",
     versionMismatch:

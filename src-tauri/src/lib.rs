@@ -88,6 +88,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_build,
             commands::publish::publish_release,
             commands::publish::publish_last_version,
+            commands::publish::publish_simulate_update,
             commands::publish::publish_set_signing,
             commands::publish::publish_clear_signing,
             commands::publish::publish_import_signing,
@@ -130,6 +131,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::publish::SigningCandidate>()
         .typ::<domain::publish::GeneratedSigning>()
         .typ::<domain::publish::LastVersion>()
+        .typ::<domain::publish::UpdateSimulation>()
         .typ::<domain::publish::ProviderDeployResult>()
         .typ::<domain::error::AppError>()
 }
