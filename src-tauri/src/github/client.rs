@@ -116,6 +116,8 @@ struct ReleaseDto {
     draft: bool,
     prerelease: bool,
     created_at: String,
+    #[serde(default)]
+    published_at: Option<String>,
     html_url: String,
     body: Option<String>,
     #[serde(default)]
@@ -431,6 +433,18 @@ impl GithubClient {
             .collect())
     }
 
+    fn release_info(release: ReleaseDto) -> ReleaseInfo {
+        ReleaseInfo {
+            tag: release.tag_name,
+            name: release.name,
+            draft: release.draft,
+            prerelease: release.prerelease,
+            created_at: release.published_at.unwrap_or(release.created_at),
+            url: release.html_url,
+            body: release.body,
+        }
+    }
+
     pub async fn releases(
         &self,
         pat: &str,
@@ -442,18 +456,31 @@ impl GithubClient {
             self.api
         );
         let releases: Vec<ReleaseDto> = self.get_single(pat, &url).await?;
-        Ok(releases
-            .into_iter()
-            .map(|release| ReleaseInfo {
-                tag: release.tag_name,
-                name: release.name,
-                draft: release.draft,
-                prerelease: release.prerelease,
-                created_at: release.created_at,
-                url: release.html_url,
-                body: release.body,
-            })
-            .collect())
+        let mut releases: Vec<ReleaseInfo> =
+            releases.into_iter().map(Self::release_info).collect();
+        releases.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+        Ok(releases)
+    }
+
+    /// Returns the release for `tag` when it already exists.
+    pub async fn release_by_tag(
+        &self,
+        pat: &str,
+        owner: &str,
+        repo: &str,
+        tag: &str,
+    ) -> AppResult<Option<(ReleaseInfo, Option<String>)>> {
+        let url = format!(
+            "{}/repos/{owner}/{repo}/releases/tags/{tag}",
+            self.api
+        );
+        let release = match self.get_single::<ReleaseDto>(pat, &url).await {
+            Ok(release) => release,
+            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let upload_url = release.upload_url.clone();
+        Ok(Some((Self::release_info(release), upload_url)))
     }
 
     pub async fn create_release(
@@ -472,15 +499,7 @@ impl GithubClient {
             "prerelease": false,
         });
         let release: ReleaseDto = self.post_json(pat, &url, body).await?;
-        Ok(ReleaseInfo {
-            tag: release.tag_name,
-            name: release.name,
-            draft: release.draft,
-            prerelease: release.prerelease,
-            created_at: release.created_at,
-            url: release.html_url,
-            body: release.body,
-        })
+        Ok(Self::release_info(release))
     }
 
     /// Creates a release (and its tag) on the given commitish.
@@ -516,6 +535,10 @@ impl GithubClient {
         name: &str,
         target_commitish: Option<&str>,
     ) -> AppResult<(ReleaseInfo, Option<String>)> {
+        if let Some(existing) = self.release_by_tag(pat, owner, repo, tag).await? {
+            return Ok(existing);
+        }
+
         let url = format!("{}/repos/{owner}/{repo}/releases", self.api);
         let mut body = json!({
             "tag_name": tag,
@@ -527,18 +550,8 @@ impl GithubClient {
             body["target_commitish"] = json!(target);
         }
         let release: ReleaseDto = self.post_json(pat, &url, body).await?;
-        Ok((
-            ReleaseInfo {
-                tag: release.tag_name,
-                name: release.name,
-                draft: release.draft,
-                prerelease: release.prerelease,
-                created_at: release.created_at,
-                url: release.html_url,
-                body: release.body,
-            },
-            release.upload_url,
-        ))
+        let upload_url = release.upload_url.clone();
+        Ok((Self::release_info(release), upload_url))
     }
 
     /// Uploads a file to a release asset URL (`...{?name,label}`) under an
@@ -599,6 +612,27 @@ impl GithubClient {
                     .retryable()
                     .with_details(err.to_string())
             })?;
+
+        if response.status().as_u16() == 422 {
+            let remaining = response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            let details = response
+                .text()
+                .await
+                .unwrap_or_default()
+                .chars()
+                .take(400)
+                .collect::<String>();
+            if details.contains("already_exists") {
+                // Idempotent retry: the asset is already attached to the release.
+                return Ok(name);
+            }
+            return Err(api_error(422, &remaining, details));
+        }
 
         if !response.status().is_success() {
             let status = response.status().as_u16();
@@ -939,6 +973,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sorts_releases_by_publication_date() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/releases"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {
+                    "tag_name": "1.0.3",
+                    "name": "1.0.3",
+                    "draft": false,
+                    "prerelease": false,
+                    "created_at": "2026-12-04T18:18:45Z",
+                    "published_at": "2026-12-04T18:18:55Z",
+                    "html_url": "https://github.com/mla/demo/releases/tag/1.0.3",
+                    "body": null
+                },
+                {
+                    "tag_name": "1.0.4",
+                    "name": "1.0.4",
+                    "draft": false,
+                    "prerelease": false,
+                    "created_at": "2026-08-10T20:55:05Z",
+                    "published_at": "2026-12-07T05:37:45Z",
+                    "html_url": "https://github.com/mla/demo/releases/tag/1.0.4",
+                    "body": null
+                }
+            ])))
+            .mount(&server)
+            .await;
+
+        let releases = client(&server)
+            .releases("pat", "mla", "demo")
+            .await
+            .unwrap();
+        assert_eq!(releases[0].tag, "1.0.4");
+        assert_eq!(releases[0].created_at, "2026-12-07T05:37:45Z");
+        assert_eq!(releases[1].tag, "1.0.3");
+    }
+
+    #[tokio::test]
     async fn creates_release() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -1057,5 +1130,63 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(name, "app_1.0.0_x64.msi");
+    }
+
+    #[tokio::test]
+    async fn reuses_an_existing_release() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/mla/demo/releases/tags/v1.2.3"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "tag_name": "v1.2.3",
+                "name": "v1.2.3",
+                "draft": false,
+                "prerelease": false,
+                "created_at": "2026-08-10T20:55:05Z",
+                "published_at": "2026-12-07T05:37:45Z",
+                "html_url": "https://github.com/mla/demo/releases/tag/v1.2.3",
+                "body": null,
+                "upload_url": "https://uploads.github.com/repos/mla/demo/releases/1/assets{?name,label}"
+            })))
+            .mount(&server)
+            .await;
+
+        let (release, upload_url) = client(&server)
+            .publish_release_with_upload_url(
+                "pat", "mla", "demo", "v1.2.3", "v1.2.3", Some("main"),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(release.tag, "v1.2.3");
+        assert_eq!(release.created_at, "2026-12-07T05:37:45Z");
+        assert!(upload_url.is_some());
+    }
+
+    #[tokio::test]
+    async fn treats_duplicate_assets_as_uploaded() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/releases/1/assets"))
+            .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+                "message": "Validation Failed",
+                "errors": [{ "resource": "ReleaseAsset", "code": "already_exists", "field": "name" }]
+            })))
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("demo-1.0.0.msi");
+        std::fs::write(&file, b"installer").unwrap();
+        let upload_url = format!(
+            "{}/repos/mla/demo/releases/1/assets{{?name,label}}",
+            server.uri()
+        );
+
+        let name = client(&server)
+            .upload_asset("pat", &upload_url, &file, "demo-1.0.0.msi")
+            .await
+            .unwrap();
+        assert_eq!(name, "demo-1.0.0.msi");
     }
 }
