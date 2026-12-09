@@ -14,6 +14,8 @@ export const commands = {
 	projectsTouch: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("projects_touch", { projectId }, options),
 	githubConnect: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection>("github_connect", { token }, options),
 	githubConnection: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection | null>("github_connection", undefined, options),
+	githubDeviceStart: (clientId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeviceCode>("github_device_start", { clientId }, options),
+	githubDevicePoll: (clientId: string, deviceCode: string, options?: InvokeOptions) => __TAURI_INVOKE<DevicePoll_Serialize>("github_device_poll", { clientId, deviceCode }, options),
 	githubAllowlist: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("github_allowlist", undefined, options),
 	githubDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<null>("github_disconnect", undefined, options),
 	githubPulls: (projectId: string, status: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRequestSummary[]>("github_pulls", { projectId, status }, options),
@@ -297,6 +299,28 @@ export type Detection_Serialize = {
 	externalId: string | null,
 	externalLabel: string | null,
 	confidence: Confidence,
+};
+
+export type DeviceCode = {
+	deviceCode: string,
+	userCode: string,
+	verificationUri: string,
+	expiresIn: number,
+	interval: number,
+};
+
+export type DevicePoll = DevicePoll_Serialize | DevicePoll_Deserialize;
+
+export type DevicePoll_Deserialize = {
+	status: string,
+	connection?: GithubConnection | null,
+	error?: string | null,
+};
+
+export type DevicePoll_Serialize = {
+	status: string,
+	connection: GithubConnection | null,
+	error: string | null,
 };
 
 export type DiffHunk = {

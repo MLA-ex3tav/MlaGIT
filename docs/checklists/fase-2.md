@@ -1,5 +1,12 @@
 # Fase 2 — checklist manual (GitHub)
 
+- [ ] Ajustes → GitHub → **Entrar con GitHub** muestra un código y abre
+      `github.com/login/device`.
+- [ ] Tras autorizar en GitHub, la cuenta aparece conectada y el token queda en
+      el keychain (no en SQLite).
+- [ ] Sin Client ID, la UI explica cómo crear la OAuth App y activar
+      **Enable Device Flow**.
+- [ ] "Usar token de GitHub CLI" sigue funcionando como alternativa.
 - [ ] Con la cuenta conectada, la pestaña GitHub muestra el repo y el badge
       de rate limit (`API n/5000`).
 - [ ] Pull requests abiertas: aparecen con número, título, autor y branches.

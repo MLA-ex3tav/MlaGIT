@@ -62,6 +62,26 @@ export const strings = {
     connectedAs: "Conectado como",
     owners: "Cuentas y organizaciones permitidas",
     noConnection: "Sin cuenta de GitHub conectada.",
+    loginWithGithub: "Entrar con GitHub",
+    loginWithGithubHint:
+      "Inicia sesión en el navegador y autoriza la app. No necesitas crear un token personal.",
+    oauthClientId: "Client ID de la OAuth App",
+    oauthClientIdPlaceholder: "Ov23li…",
+    oauthCreateApp: "Crear OAuth App",
+    oauthSetupHint:
+      "Crea una OAuth App en GitHub, activa «Enable Device Flow», usa http://127.0.0.1:42813/auth/callback como callback y pega el Client ID público. No necesitas el Client Secret.",
+    oauthCodeHint:
+      "Abre github.com/login/device e introduce este código:",
+    oauthOpen: "Abrir GitHub",
+    oauthWaiting: "Esperando autorización en GitHub…",
+    oauthCancel: "Cancelar",
+    oauthCopy: "Copiar código",
+    oauthCopied: "Código copiado.",
+    oauthExpired:
+      "El código de GitHub expiró. Vuelve a iniciar el login.",
+    oauthDenied: "Autorización cancelada en GitHub.",
+    oauthError: "No se pudo completar el login con GitHub.",
+    useToken: "Usar token manual (avanzado)",
     useCliToken: "Usar token de GitHub CLI",
     createToken: "Crear token en GitHub",
   },
@@ -304,6 +324,6 @@ export const strings = {
     savedTo: "Guardado en",
     openFolder: "Abrir carpeta",
     versionMismatch:
-      "El proyecto está en v{project}. Al compilar se actualizará la versión del proyecto a v{publish} (package.json, tauri.conf.json, Cargo.toml, Gradle o pubspec). Haz commit de ese cambio antes de publicar.",
+      "Proyecto en v{project}; al compilar se actualizará a v{publish}. Haz commit antes de publicar.",
   },
 } as const;

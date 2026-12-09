@@ -33,7 +33,7 @@ specta-typescript = "0.0.15"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rusqlite_migration = "2.9.0"
 keyring = "4.2.0"
-reqwest = { version = "0.13.5", features = ["json"] }
+reqwest = { version = "0.13.5", features = ["json", "form"] }
 git2 = "0.21.0"
 dunce = "1.0.5"
 toml = "1.2.3"

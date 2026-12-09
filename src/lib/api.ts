@@ -12,6 +12,8 @@ import type {
   DetectedCredential,
   DetectedGithubToken,
   Detection,
+  DeviceCode,
+  DevicePoll,
   FileDiff,
   GeneratedSigning,
   GithubConnection,
@@ -81,6 +83,13 @@ export const api = {
     commands.githubConnection(),
   connectGithub: (token: string): Promise<GithubConnection> =>
     commands.githubConnect(token),
+  githubDeviceStart: (clientId: string): Promise<DeviceCode> =>
+    commands.githubDeviceStart(clientId),
+  githubDevicePoll: (
+    clientId: string,
+    deviceCode: string,
+  ): Promise<DevicePoll> =>
+    commands.githubDevicePoll(clientId, deviceCode),
   disconnectGithub: (): Promise<null> => commands.githubDisconnect(),
 
   gitStatus: (projectId: string): Promise<WorktreeStatus> =>

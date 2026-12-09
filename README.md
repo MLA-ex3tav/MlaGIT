@@ -43,6 +43,24 @@ npm run tauri build
   `read:org`.
 - También puedes pegar un token en su campo y pulsar **Enter**.
 
+### Login con GitHub (OAuth Device Flow)
+
+También puedes entrar con tu cuenta sin crear un PAT:
+
+1. Crea una **OAuth App** en GitHub (`Settings → Developer settings → OAuth
+   Apps → New OAuth App`). Como callback usa
+   `http://127.0.0.1:42813/auth/callback` (el Device Flow no lo usa, pero GitHub
+   lo exige).
+2. En la OAuth App activa **Enable Device Flow**.
+3. Copia el **Client ID** (es público; no uses el Client Secret) y pégalo en
+   **Ajustes → GitHub → Client ID de la OAuth App**.
+4. Pulsa **Entrar con GitHub**, abre `github.com/login/device` e introduce el
+   código que muestra MlaGIT.
+
+El token OAuth se guarda en el keychain igual que un PAT, con permisos `repo`,
+`workflow` y `read:org`, y puedes revocarlo desde GitHub. Si ya tienes GitHub
+CLI logueado, **Usar token de GitHub CLI** sigue siendo la vía más rápida.
+
 ## Publicar
 
 En la página principal (**Resumen**) de cada proyecto:
@@ -56,7 +74,8 @@ En la página principal (**Resumen**) de cada proyecto:
   Native, Flutter): versión editable, **Compilar vX** con el comando adecuado
   (Electron usa `make`/`dist`; Tauri `tauri build`; Capacitor/RN ejecutan
   Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`) y
-  **Publicar vX en GitHub**, que crea el tag y la release en la branch actual y
+  **Publicar vX en GitHub** (solo aparece cuando la última compilada es más nueva
+  que la publicada), que crea el tag y la release en la branch actual y
   **sube los archivos del último build** con el nombre del proyecto:
   `MiApp-1.0.3.exe`, `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig` y `latest.json` para
   Tauri; `MiApp-1.0.3.apk` para móvil.

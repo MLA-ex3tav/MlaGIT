@@ -1,20 +1,12 @@
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::AppState;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::{
-    CreatePullRequest, CreateRelease, DetectedGithubToken, PullRequestDetail, PullRequestSummary,
-    RateLimit, ReleaseInfo, WorkflowRun,
+    CreatePullRequest, CreateRelease, DetectedGithubToken, DeviceCode, DevicePoll,
+    GithubConnection, PullRequestDetail, PullRequestSummary, RateLimit, ReleaseInfo, WorkflowRun,
 };
 use crate::secrets::{cli_import, GITHUB_LOGIN, GITHUB_PAT};
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct GithubConnection {
-    pub login: String,
-    pub owners: Vec<String>,
-}
 
 #[tauri::command]
 #[specta::specta]
@@ -43,6 +35,65 @@ pub fn github_connection(state: State<'_, AppState>) -> AppResult<Option<GithubC
         login,
         owners: state.allowlist(),
     }))
+}
+
+fn device_poll(
+    status: &str,
+    connection: Option<GithubConnection>,
+    error: Option<String>,
+) -> DevicePoll {
+    DevicePoll {
+        status: status.to_string(),
+        connection,
+        error,
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_device_start(client_id: String) -> AppResult<DeviceCode> {
+    crate::github::oauth::start(&client_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_device_poll(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    client_id: String,
+    device_code: String,
+) -> AppResult<DevicePoll> {
+    use crate::github::oauth::TokenPoll;
+
+    match crate::github::oauth::poll(&client_id, &device_code).await? {
+        TokenPoll::Pending => Ok(device_poll("pending", None, None)),
+        TokenPoll::SlowDown => Ok(device_poll("slow_down", None, None)),
+        TokenPoll::Expired => Ok(device_poll(
+            "expired",
+            None,
+            Some("el código de GitHub expiró; vuelve a iniciar el login".to_string()),
+        )),
+        TokenPoll::Denied => Ok(device_poll(
+            "denied",
+            None,
+            Some("autorización cancelada en GitHub".to_string()),
+        )),
+        TokenPoll::Error(message) => Ok(device_poll("error", None, Some(message))),
+        TokenPoll::Complete(token) => {
+            let (account, allowlist) =
+                crate::github::connect(state.secrets.as_ref(), &state.github, &token).await?;
+            state.save_allowlist(&allowlist.owners)?;
+            let _ = app.emit("github://connected", &allowlist.owners);
+            Ok(device_poll(
+                "complete",
+                Some(GithubConnection {
+                    login: account.login,
+                    owners: allowlist.owners,
+                }),
+                None,
+            ))
+        }
+    }
 }
 
 #[tauri::command]

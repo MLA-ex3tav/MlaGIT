@@ -44,6 +44,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::projects::projects_touch,
             commands::github::github_connect,
             commands::github::github_connection,
+            commands::github::github_device_start,
+            commands::github::github_device_poll,
             commands::github::github_allowlist,
             commands::github::github_disconnect,
             commands::github::github_pulls,
@@ -120,6 +122,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::github_api::CreateRelease>()
         .typ::<domain::github_api::RateLimit>()
         .typ::<domain::github_api::PublishedRelease>()
+        .typ::<domain::github_api::GithubConnection>()
+        .typ::<domain::github_api::DeviceCode>()
+        .typ::<domain::github_api::DevicePoll>()
         .typ::<domain::deploy::DeployCard>()
         .typ::<domain::deploy::DeployState>()
         .typ::<domain::deploy::ProviderInfo>()
@@ -136,7 +141,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::error::AppError>()
 }
 
-use commands::github::GithubConnection as GithubConnectionDto;
+use domain::github_api::GithubConnection as GithubConnectionDto;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
