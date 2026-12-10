@@ -76,20 +76,38 @@ En la página principal (**Resumen**) de cada proyecto:
   Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`) y
   **Publicar vX en GitHub** (solo aparece cuando la última compilada es más nueva
   que la publicada), que crea el tag y la release en la branch actual y
-  **sube los archivos del último build** con el nombre del proyecto:
-  `MiApp-1.0.3.exe`, `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig` y `latest.json` para
-  Tauri; `MiApp-1.0.3.apk` para móvil.
+  **sube los archivos del último build**: en Tauri y móvil con el nombre del
+  proyecto (`MiApp-1.0.3.exe`, `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig`,
+  `latest.json`, `MiApp-1.0.3.apk`); en Electron se conservan los nombres de
+  electron-builder (`MLA-POS-Setup-1.4.6.exe`, su `.blockmap` y `latest.yml`).
+
+Antes de compilar, MlaGIT pide confirmar la versión que se escribirá en el
+proyecto. Antes de publicar, muestra la lista de archivos que subirá a la
+release (incluido `latest.json`/`latest.yml` cuando corresponda) y crea un
+commit automático con los cambios pendientes, con el mensaje
+`chore(release): vX`.
 
 ### Artefactos del release
 
-Cada build se renombra antes de archivarse y subirse:
+La **última publicada** se consulta en GitHub para los proyectos vinculados.
+Si la carpeta no tiene remoto `origin`, MlaGIT deduce `owner/repo` desde
+`build.publish` o `repository` en `package.json`, o desde `repository` en
+`Cargo.toml`, y guarda el vínculo para las próximas consultas.
+
+Cada build se archiva y se sube con el nombre que espera su updater. Tauri y
+móvil usan el nombre del proyecto; Electron conserva los nombres originales:
 
 | Proyecto | Archivos |
 |---|---|
 | Tauri | `MiApp-1.0.3.exe` (NSIS), `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig` (actualizador) y `latest.json` |
 | Capacitor / React Native / Expo | `MiApp-1.0.3.apk` |
 | Flutter (con `android/`) | `MiApp-1.0.3.apk` |
-| Electron | instaladores de `dist/`/`release/` renombrados |
+| Electron | `MLA-POS-Setup-1.0.3.exe`, `MLA-POS-Setup-1.0.3.exe.blockmap` y `latest.yml` de electron-builder |
+
+En Electron no se renombran los artefactos: `latest.yml` contiene el nombre, el
+tamaño y el hash del instalador, y el updater descarga ese nombre exacto. MlaGIT
+filtra por la versión actual y descarta `win-unpacked`, `elevate.exe` y los
+uninstallers para no subir ejecutables auxiliares.
 
 `latest.json` solo se genera si el build de Tauri está firmado; contiene la
 firma y la URL de descarga que usa el actualizador. Si el proyecto Android tiene

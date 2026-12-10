@@ -60,6 +60,10 @@
       `tauri.conf.json` y `Cargo.toml`, y genera `*1.0.4*.exe/.msi`.
 - [ ] En un proyecto móvil, compilar v1.0.4 actualiza `versionName`/`versionCode`
       (o `pubspec.yaml`) y genera `*1.0.4.apk`.
+- [ ] En Electron, compilar vX conserva `MLA-POS-Setup-<versión>.exe`, su
+      `.blockmap` y `latest.yml`; publicar los sube con esos nombres.
+- [ ] En Electron no se suben `elevate.exe`, `win-unpacked` ni instaladores de
+      versiones anteriores.
 - [ ] Tras compilar, "Última compilada" muestra 1.0.4 y la carpeta `MlaGIT/1.0.4`.
 - [ ] Vercel/Netlify se lanzan desde Resumen y Cloudflare abre su panel.
 - [ ] En una app de escritorio, "Publicar vX en GitHub" crea tag y release.

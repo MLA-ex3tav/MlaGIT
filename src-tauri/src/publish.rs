@@ -31,6 +31,8 @@ struct PackageJson {
     dependencies: HashMap<String, String>,
     #[serde(default, rename = "devDependencies")]
     dev_dependencies: HashMap<String, String>,
+    #[serde(default)]
+    build: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy)]
@@ -1111,7 +1113,19 @@ pub fn release_assets(
     let files = if is_mobile(kind) {
         find_apks(project_path)
     } else if kind == "electron" {
-        find_electron_installers(project_path, include_signatures)
+        // electron-builder names the installer and latest.yml itself; the
+        // updater depends on those exact names, so don't rename them.
+        return find_electron_installers(project_path, Some(version.as_str()))
+            .into_iter()
+            .map(|path| ReleaseAsset {
+                name: path
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or("asset")
+                    .to_string(),
+                path,
+            })
+            .collect();
     } else {
         find_artifacts(project_path, raw_version, include_signatures)
     };
@@ -1148,22 +1162,121 @@ fn find_apks(project_path: &Path) -> Vec<std::path::PathBuf> {
     files
 }
 
+fn electron_output_dirs(project_path: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(package) = read_package_json(project_path) {
+        if let Some(output) = package
+            .build
+            .as_ref()
+            .and_then(|build| build.pointer("/directories/output"))
+            .and_then(|value| value.as_str())
+        {
+            dirs.push(project_path.join(output));
+        }
+    }
+    for fallback in ["dist", "release", "out", "dist_electron"] {
+        let path = project_path.join(fallback);
+        if !dirs.contains(&path) {
+            dirs.push(path);
+        }
+    }
+    dirs
+}
+
+fn yaml_version(path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    raw.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("version:")
+            .map(|value| value.trim().trim_matches('"').trim_matches('\'').to_string())
+    })
+}
+
+fn is_electron_installer(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_lowercase()
+            .as_str(),
+        "exe" | "msi" | "dmg" | "appimage" | "deb" | "rpm" | "zip"
+    )
+}
+
 fn find_electron_installers(
     project_path: &Path,
-    include_signatures: bool,
+    version: Option<&str>,
 ) -> Vec<std::path::PathBuf> {
-    let mut files = Vec::new();
-    for directory in ["dist", "release", "out", "dist_electron"] {
-        collect_files(&project_path.join(directory), &mut files);
+    let target = version
+        .map(|value| value.trim().trim_start_matches('v').to_lowercase())
+        .filter(|value| !value.is_empty());
+    let mut candidates = Vec::new();
+    let mut manifests = Vec::new();
+
+    for directory in electron_output_dirs(project_path) {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = file_name_lower(&path);
+            if name.ends_with(".blockmap") {
+                continue;
+            }
+            if name.starts_with("latest") && name.ends_with(".yml") {
+                if let Some(target) = &target {
+                    let file_version = yaml_version(&path).map(|value| value.to_lowercase());
+                    if file_version.as_deref() != Some(target.as_str()) {
+                        continue;
+                    }
+                }
+                manifests.push(path);
+                continue;
+            }
+            if !is_electron_installer(&path)
+                || name.contains("uninstall")
+                || name.contains("elevate")
+            {
+                continue;
+            }
+            if let Some(target) = &target {
+                if !name.contains(target) {
+                    continue;
+                }
+            }
+            candidates.push(path);
+        }
     }
 
-    files.retain(|path| is_installer(path));
-    if !include_signatures {
-        files.retain(|path| !is_signature(path));
+    // Prefer the real installer over portable/unpacked executables.
+    let has_setup = candidates.iter().any(|path| {
+        let name = file_name_lower(path);
+        name.contains("setup") || name.contains("installer")
+    });
+    if has_setup {
+        candidates.retain(|path| {
+            let name = file_name_lower(path);
+            name.contains("setup") || name.contains("installer")
+        });
     }
-    sort_newest_first(&mut files);
-    files.truncate(MAX_ARTIFACTS);
-    files
+
+    let mut assets = candidates.clone();
+    for installer in &candidates {
+        let blockmap = PathBuf::from(format!("{}.blockmap", installer.display()));
+        if blockmap.is_file() {
+            assets.push(blockmap);
+        }
+    }
+    assets.extend(manifests);
+
+    let mut seen = HashSet::new();
+    assets.retain(|path| seen.insert(path.clone()));
+    sort_newest_first(&mut assets);
+    assets.truncate(MAX_ARTIFACTS);
+    assets
 }
 
 fn sort_newest_first(files: &mut [std::path::PathBuf]) {
@@ -1994,6 +2107,39 @@ mod tests {
             json["assets"][0]["browser_download_url"],
             "https://github.com/mla/demo/releases/download/1.0.5/App-1.0.5.apk"
         );
+    }
+
+    #[test]
+    fn collects_electron_setup_blockmap_and_latest_yml() {
+        let dir = tempfile::tempdir().unwrap();
+        let dist = dir.path().join("dist");
+        std::fs::create_dir_all(dist.join("win-unpacked/resources")).unwrap();
+        std::fs::write(dist.join("MLA-POS-Setup-1.0.6.exe"), "installer").unwrap();
+        std::fs::write(dist.join("MLA-POS-Setup-1.0.6.exe.blockmap"), "blockmap").unwrap();
+        std::fs::write(
+            dist.join("latest.yml"),
+            "version: 1.0.6\npath: MLA-POS-Setup-1.0.6.exe\n",
+        )
+        .unwrap();
+        std::fs::write(dist.join("MLA-POS-Setup-1.0.5.exe"), "old").unwrap();
+        std::fs::write(dist.join("win-unpacked/resources/elevate.exe"), "elevate").unwrap();
+        std::fs::write(dist.join("win-unpacked/MLA POS.exe"), "app").unwrap();
+        std::fs::write(
+            dist.join("MLA-POS-Setup-1.0.6.__uninstaller.exe"),
+            "uninstaller",
+        )
+        .unwrap();
+
+        let assets = release_assets(dir.path(), "electron", Some("1.0.6"), false);
+        let names: Vec<String> = assets.iter().map(|asset| asset.name.clone()).collect();
+
+        assert_eq!(assets.len(), 3);
+        assert!(names.contains(&"MLA-POS-Setup-1.0.6.exe".to_string()));
+        assert!(names.contains(&"MLA-POS-Setup-1.0.6.exe.blockmap".to_string()));
+        assert!(names.contains(&"latest.yml".to_string()));
+        assert!(!names.iter().any(|name| name.contains("1.0.5")));
+        assert!(!names.iter().any(|name| name.contains("elevate")));
+        assert!(!names.iter().any(|name| name.contains("uninstaller")));
     }
 
     #[test]
