@@ -75,7 +75,9 @@ En la página principal (**Resumen**) de cada proyecto:
   (Electron usa `make`/`dist`; Tauri `tauri build`; Capacitor/RN ejecutan
   Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`) y
   **Publicar vX en GitHub** (solo aparece cuando la última compilada es más nueva
-  que la publicada), que crea el tag y la release en la branch actual y
+  que la publicada), que crea el tag y la release en la branch actual (si esa
+  branch no existe en GitHub, como en un proyecto sin remoto, usa la branch por
+  defecto del repositorio) y
   **sube los archivos del último build**: en Tauri y móvil con el nombre del
   proyecto (`MiApp-1.0.3.exe`, `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig`,
   `latest.json`, `MiApp-1.0.3.apk`); en Electron se conservan los nombres de

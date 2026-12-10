@@ -540,16 +540,28 @@ impl GithubClient {
         }
 
         let url = format!("{}/repos/{owner}/{repo}/releases", self.api);
-        let mut body = json!({
+        let base = json!({
             "tag_name": tag,
             "name": name,
             "draft": false,
             "prerelease": false,
         });
-        if let Some(target) = target_commitish {
-            body["target_commitish"] = json!(target);
-        }
-        let release: ReleaseDto = self.post_json(pat, &url, body).await?;
+        let release: ReleaseDto = match target_commitish.filter(|target| !target.trim().is_empty()) {
+            Some(target) => {
+                let mut body = base.clone();
+                body["target_commitish"] = json!(target);
+                match self.post_json(pat, &url, body).await {
+                    Ok(release) => release,
+                    Err(error) if is_unknown_target(&error) => {
+                        // The branch only exists locally; let GitHub use the
+                        // repository's default branch for the tag.
+                        self.post_json(pat, &url, base).await?
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            None => self.post_json(pat, &url, base).await?,
+        };
         let upload_url = release.upload_url.clone();
         Ok((Self::release_info(release), upload_url))
     }
@@ -663,6 +675,16 @@ impl GithubClient {
             })
             .unwrap_or_else(|| name.to_string()))
     }
+}
+
+fn is_unknown_target(error: &AppError) -> bool {
+    error.code == ErrorCode::Config
+        && error
+            .details
+            .as_deref()
+            .unwrap_or_default()
+            .to_lowercase()
+            .contains("target_commitish")
 }
 
 fn api_error(status: u16, remaining: &str, details: String) -> AppError {
@@ -1101,6 +1123,51 @@ mod tests {
 
         let release = client(&server)
             .publish_release("pat", "mla", "demo", "v1.2.3", "v1.2.3", Some("main"))
+            .await
+            .unwrap();
+        assert_eq!(release.tag, "v1.2.3");
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_the_default_branch_when_the_target_is_missing() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/releases"))
+            .and(body_json(json!({
+                "tag_name": "v1.2.3",
+                "name": "v1.2.3",
+                "draft": false,
+                "prerelease": false,
+                "target_commitish": "master"
+            })))
+            .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+                "message": "Validation Failed",
+                "errors": [{ "resource": "Release", "code": "invalid", "field": "target_commitish" }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/repos/mla/demo/releases"))
+            .and(body_json(json!({
+                "tag_name": "v1.2.3",
+                "name": "v1.2.3",
+                "draft": false,
+                "prerelease": false
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "tag_name": "v1.2.3",
+                "name": "v1.2.3",
+                "draft": false,
+                "prerelease": false,
+                "created_at": "2026-12-10T00:00:00Z",
+                "html_url": "https://github.com/mla/demo/releases/tag/v1.2.3",
+                "body": null
+            })))
+            .mount(&server)
+            .await;
+
+        let release = client(&server)
+            .publish_release("pat", "mla", "demo", "v1.2.3", "v1.2.3", Some("master"))
             .await
             .unwrap();
         assert_eq!(release.tag, "v1.2.3");
