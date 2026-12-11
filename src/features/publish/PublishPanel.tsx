@@ -400,14 +400,6 @@ export function PublishPanel({ project }: { project: Project }) {
   const combinedLabel = buildAndPublish.variables
     ? ` v${cleanVersion(buildAndPublish.variables) ?? buildAndPublish.variables}`
     : versionLabel;
-  const inputClean = cleanVersion(version.trim());
-  const compiledClean = cleanVersion(compiledVersion);
-  // A build from a previous session is already waiting to be published and
-  // the input still points at it: the single button only publishes it.
-  const publishOnlyTarget =
-    canPublish && inputClean !== null && inputClean === compiledClean
-      ? publishTag
-      : null;
   const busy =
     build.isPending ||
     buildAndPublish.isPending ||
@@ -445,31 +437,47 @@ export function PublishPanel({ project }: { project: Project }) {
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
             size="lg"
+            variant={hasGithub ? "outline" : "default"}
             className="h-11 flex-1 rounded-xl text-[13.5px]"
-            onClick={() => {
-              if (publishOnlyTarget) {
-                previewRelease.mutate();
-              } else {
-                setPendingBuild({
-                  target: version.trim(),
-                  publishAfter: hasGithub,
-                });
-              }
-            }}
+            onClick={() =>
+              setPendingBuild({ target: version.trim(), publishAfter: false })
+            }
             disabled={busy || !canBuild}
           >
-            {publishOnlyTarget
-              ? previewRelease.isPending
-                ? strings.publish.preparingFiles
-                : `${strings.publish.release} ${publishTag}`
-              : buildAndPublish.isPending
-                ? `${strings.publish.compiling}${combinedLabel}…`
-                : build.isPending
-                  ? `${strings.publish.compiling}${buildLabel}…`
-                  : hasGithub
-                    ? `${strings.publish.buildAndPublish}${versionLabel}`
-                    : `${strings.publish.build}${versionLabel}`}
+            {build.isPending
+              ? `${strings.publish.compiling}${buildLabel}…`
+              : `${strings.publish.build}${versionLabel}`}
           </Button>
+
+          {hasGithub ? (
+            <Button
+              size="lg"
+              className="h-11 flex-1 rounded-xl text-[13.5px]"
+              onClick={() =>
+                setPendingBuild({ target: version.trim(), publishAfter: true })
+              }
+              disabled={busy || !canBuild}
+            >
+              {buildAndPublish.isPending
+                ? `${strings.publish.compiling}${combinedLabel}…`
+                : `${strings.publish.buildAndPublish}${versionLabel}`}
+            </Button>
+          ) : null}
+
+          {canPublish ? (
+            <div className="action-reveal w-full overflow-hidden sm:flex-1">
+              <Button
+                size="lg"
+                className="h-11 w-full rounded-xl text-[13.5px]"
+                onClick={() => previewRelease.mutate()}
+                disabled={busy}
+              >
+                {previewRelease.isPending
+                  ? strings.publish.preparingFiles
+                  : `${strings.publish.release} ${publishTag}`}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

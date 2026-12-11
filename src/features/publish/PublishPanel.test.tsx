@@ -146,9 +146,22 @@ describe("PublishPanel", () => {
 
     renderPanel();
 
-    // Un solo botón: compila y, al terminar bien, abre la revisión para publicar.
+    // Están los tres botones: compilar, compilar y publicar, y publicar.
+    expect(
+      await screen.findByRole("button", { name: /^compilar v0\.2\.0$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: /compilar y publicar v0\.2\.0/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /publicar en github 1\.0\.3/i }),
+    ).toBeInTheDocument();
+
+    // El botón combinado compila y, al terminar bien, abre la revisión para publicar.
     await user.click(
-      await screen.findByRole("button", {
+      screen.getByRole("button", {
         name: /compilar y publicar v0\.2\.0/i,
       }),
     );
@@ -355,9 +368,18 @@ describe("PublishPanel", () => {
 
     renderPanel();
 
-    // El botón único detecta el build pendiente y publica sin recompilar.
-    await user.click(
+    // El botón Publicar independiente publica sin recompilar, y el
+    // combinado sigue presente junto a los otros dos.
+    expect(
       await screen.findByRole("button", {
+        name: /compilar y publicar v1\.0\.4/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^compilar v1\.0\.4$/i }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
         name: /publicar en github v1\.0\.4/i,
       }),
     );
