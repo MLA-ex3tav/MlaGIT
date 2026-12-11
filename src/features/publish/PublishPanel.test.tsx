@@ -113,6 +113,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
       webProviders: ["vercel"],
     });
 
@@ -141,6 +142,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
       webProviders: [],
     });
 
@@ -212,6 +214,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
       webProviders: [],
     });
 
@@ -250,6 +253,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
       webProviders: [],
     });
 
@@ -283,6 +287,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
       webProviders: [],
     });
 
@@ -329,6 +334,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
       webProviders: [],
     });
 
@@ -363,6 +369,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.4",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.4",
+      compiledVersions: [],
       webProviders: [],
     });
 
@@ -393,6 +400,71 @@ describe("PublishPanel", () => {
     expect(api.publishRelease).toHaveBeenCalledWith("p1", "v1.0.4");
   });
 
+  it("lista las compilaciones guardadas y republica una antigua sin recompilar", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishBuild).mockClear();
+    vi.mocked(api.publishReleasePreview).mockClear();
+    vi.mocked(api.publishRelease).mockClear();
+    vi.mocked(api.publishReleasePreview).mockResolvedValueOnce({
+      tag: "v1.0.3",
+      files: [{ name: "app-1.0.3.exe", size: 2048, generated: false }],
+    });
+    vi.mocked(api.publishLastVersion).mockResolvedValue({
+      version: "v1.0.3",
+      source: "GitHub",
+      url: "https://github.com/mla/demo/releases/tag/v1.0.3",
+    });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "1.0.4",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.4",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.4",
+      compiledVersions: [
+        {
+          version: "1.0.4",
+          builtAt: "2026-12-06T19:00:00Z",
+          dir: "C:/demo/MlaGIT/1.0.4",
+          artifacts: ["app-1.0.4.exe"],
+        },
+        {
+          version: "1.0.3",
+          builtAt: "2026-12-01T19:00:00Z",
+          dir: "C:/demo/MlaGIT/1.0.3",
+          artifacts: ["app-1.0.3.exe", "app-1.0.3.msi"],
+        },
+      ],
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByText(/compilaciones guardadas/i),
+    );
+    expect(await screen.findByText(/app-1\.0\.3\.exe/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /publicar v1\.0\.3/i }),
+    );
+    expect(api.publishBuild).not.toHaveBeenCalled();
+    expect(api.publishReleasePreview).toHaveBeenCalledWith("p1", "v1.0.3");
+    expect(
+      await screen.findByText(/sin recompilarla ni crear un commit/i),
+    ).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", { name: /publicar ahora/i }),
+    );
+    expect(api.publishRelease).toHaveBeenCalledWith("p1", "v1.0.3");
+  });
+
   it("pide la clave de firma para builds de Tauri con updater", async () => {
     const user = userEvent.setup();
     vi.mocked(api.publishInfo).mockResolvedValue({
@@ -408,6 +480,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "1.0.3",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
     });
 
     renderPanel();
@@ -447,6 +520,7 @@ describe("PublishPanel", () => {
       lastCompiledVersion: "0.1.0",
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/0.1.0",
+      compiledVersions: [],
       webProviders: [],
     });
     vi.mocked(api.publishSimulateUpdate).mockResolvedValue({

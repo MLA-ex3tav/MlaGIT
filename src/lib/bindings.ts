@@ -124,6 +124,7 @@ export type BuildInfo_Deserialize = {
 	lastCompiledVersion?: string | null,
 	lastCompiledAt?: string | null,
 	lastCompiledDir?: string | null,
+	compiledVersions: CompiledVersion_Deserialize[],
 };
 
 export type BuildInfo_Serialize = {
@@ -139,6 +140,7 @@ export type BuildInfo_Serialize = {
 	lastCompiledVersion: string | null,
 	lastCompiledAt: string | null,
 	lastCompiledDir: string | null,
+	compiledVersions: CompiledVersion_Serialize[],
 };
 
 export type BuildResult = BuildResult_Serialize | BuildResult_Deserialize;
@@ -196,6 +198,22 @@ export type CommitSummary = {
 	authorEmail: string,
 	timestamp: number,
 	parentCount: number,
+};
+
+export type CompiledVersion = CompiledVersion_Serialize | CompiledVersion_Deserialize;
+
+export type CompiledVersion_Deserialize = {
+	version: string,
+	builtAt?: string | null,
+	dir: string,
+	artifacts: string[],
+};
+
+export type CompiledVersion_Serialize = {
+	version: string,
+	builtAt: string | null,
+	dir: string,
+	artifacts: string[],
 };
 
 export type Confidence = "exact" | "name-only";

@@ -249,7 +249,7 @@ export function PublishPanel({ project }: { project: Project }) {
   });
 
   const previewRelease = useMutation({
-    mutationFn: () => api.publishReleasePreview(project.id, publishTag),
+    mutationFn: (tag: string) => api.publishReleasePreview(project.id, tag),
     meta: { silent: true },
     onSuccess: (preview) => setPendingPublish(preview),
     onError: (error) => toast.error(toAppError(error).message),
@@ -469,7 +469,7 @@ export function PublishPanel({ project }: { project: Project }) {
               <Button
                 size="lg"
                 className="h-11 w-full rounded-xl text-[13.5px]"
-                onClick={() => previewRelease.mutate()}
+                onClick={() => previewRelease.mutate(publishTag)}
                 disabled={busy}
               >
                 {previewRelease.isPending
@@ -790,6 +790,70 @@ export function PublishPanel({ project }: { project: Project }) {
                     </div>
                   </>
                 )}
+              </div>
+            </Disclosure>
+          ) : null}
+
+          {info.data && info.data.compiledVersions.length > 0 ? (
+            <Disclosure
+              title={strings.publish.compiledHistory}
+              summary={`${info.data.compiledVersions.length}`}
+            >
+              <div className="space-y-2">
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {strings.publish.compiledHistoryHint}
+                </p>
+                <ul className="divide-y divide-border/60 rounded-lg border border-border/70">
+                  {info.data.compiledVersions.map((build) => {
+                    const clean = cleanVersion(build.version) ?? build.version;
+                    const tag = `${tagPrefix}${clean}`;
+                    return (
+                      <li
+                        key={build.dir}
+                        className="flex items-center gap-3 px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-mono text-[12.5px] tabular-nums">
+                            v{clean}
+                            {build.builtAt ? (
+                              <span className="ml-2 font-sans text-[11px] text-muted-foreground">
+                                {formatDateTime(build.builtAt)}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p
+                            className="truncate text-[11px] text-muted-foreground"
+                            title={build.artifacts.join(", ")}
+                          >
+                            {build.artifacts.join(", ") || "—"}
+                          </p>
+                        </div>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            void openPath(build.dir).catch(() => undefined)
+                          }
+                        >
+                          {strings.publish.openFolder}
+                        </Button>
+                        {hasGithub ? (
+                          <Button
+                            size="xs"
+                            aria-label={`${strings.publish.publishShort} v${clean}`}
+                            onClick={() => previewRelease.mutate(tag)}
+                            disabled={busy}
+                          >
+                            {previewRelease.isPending &&
+                            previewRelease.variables === tag
+                              ? strings.publish.preparingFiles
+                              : strings.publish.publishShort}
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             </Disclosure>
           ) : null}
@@ -1139,7 +1203,11 @@ export function PublishPanel({ project }: { project: Project }) {
             </p>
 
             <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-              {strings.publish.confirmPublishCommit}
+              {pendingPublish &&
+              cleanVersion(compiledVersion) &&
+              cleanVersion(pendingPublish.tag) !== cleanVersion(compiledVersion)
+                ? strings.publish.confirmPublishRepublish
+                : strings.publish.confirmPublishCommit}
             </p>
 
             {pendingPublish?.files.length ? (

@@ -59,6 +59,9 @@
       build, muestra salida/duración/resultado y, al terminar bien, abre la
       revisión de archivos para publicar; si el build falla no publica nada.
 - [ ] "Publicar en GitHub vX" publica la compilación pendiente sin recompilar.
+- [ ] "Compilaciones guardadas" lista todas las carpetas `MlaGIT/<versión>`
+      con fecha y artefactos; su botón Publicar republica esa versión antigua
+      sin recompilar ni crear commit nuevo.
 - [ ] Con el proyecto en 1.0.3, compilar v1.0.4 actualiza `package.json`,
       `tauri.conf.json` y `Cargo.toml`, y genera `*1.0.4*.exe/.msi`.
 - [ ] En un proyecto móvil, compilar v1.0.4 actualiza `versionName`/`versionCode`

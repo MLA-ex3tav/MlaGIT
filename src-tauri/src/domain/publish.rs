@@ -17,6 +17,16 @@ pub struct BuildInfo {
     pub last_compiled_version: Option<String>,
     pub last_compiled_at: Option<String>,
     pub last_compiled_dir: Option<String>,
+    pub compiled_versions: Vec<CompiledVersion>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CompiledVersion {
+    pub version: String,
+    pub built_at: Option<String>,
+    pub dir: String,
+    pub artifacts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

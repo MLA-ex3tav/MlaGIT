@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
-    BuildInfo, BuildResult, ReleaseAsset, SigningCandidate, UpdateSimulation,
+    BuildInfo, BuildResult, CompiledVersion, ReleaseAsset, SigningCandidate, UpdateSimulation,
 };
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -144,7 +144,8 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
 
     let is_web =
         web_framework || (!native && (!web_providers.is_empty() || web_config));
-    let compiled = last_compiled(project_path);
+    let builds = compiled_builds(project_path);
+    let compiled = builds.first();
 
     BuildInfo {
         version: package
@@ -165,6 +166,15 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         last_compiled_dir: compiled
             .as_ref()
             .map(|build| build.directory.to_string_lossy().into_owned()),
+        compiled_versions: builds
+            .iter()
+            .map(|build| CompiledVersion {
+                version: build.version.clone(),
+                built_at: build.built_at.clone(),
+                dir: build.directory.to_string_lossy().into_owned(),
+                artifacts: build.artifacts.clone(),
+            })
+            .collect(),
     }
 }
 
@@ -173,11 +183,14 @@ pub struct CompiledBuild {
     pub version: String,
     pub built_at: Option<String>,
     pub directory: std::path::PathBuf,
+    pub artifacts: Vec<String>,
 }
 
-/// Reads the most recent `MlaGIT/<version>/manifest.json`.
-pub fn last_compiled(project_path: &Path) -> Option<CompiledBuild> {
-    let entries = std::fs::read_dir(project_path.join("MlaGIT")).ok()?;
+/// All archived builds under `MlaGIT/<version>/`, newest first.
+pub fn compiled_builds(project_path: &Path) -> Vec<CompiledBuild> {
+    let Ok(entries) = std::fs::read_dir(project_path.join("MlaGIT")) else {
+        return Vec::new();
+    };
     let mut builds = Vec::new();
 
     for entry in entries.flatten() {
@@ -199,7 +212,10 @@ pub fn last_compiled(project_path: &Path) -> Option<CompiledBuild> {
                     .file_name()
                     .and_then(|value| value.to_str())
                     .map(str::to_string)
-            })?;
+            });
+        let Some(version) = version else {
+            continue;
+        };
         let built_at = manifest
             .as_ref()
             .and_then(|value| value.get("builtAt"))
@@ -209,17 +225,94 @@ pub fn last_compiled(project_path: &Path) -> Option<CompiledBuild> {
                 let modified = directory.metadata().ok()?.modified().ok()?;
                 Some(chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339())
             });
+        let artifacts = manifest
+            .as_ref()
+            .and_then(|value| value.get("artifacts"))
+            .and_then(|value| value.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
 
         builds.push(CompiledBuild {
             version,
             built_at,
             directory,
+            artifacts,
         });
     }
 
+    builds.sort_by(|left, right| {
+        right
+            .built_at
+            .cmp(&left.built_at)
+            .then_with(|| match (parse_version(&left.version), parse_version(&right.version)) {
+                (Some(a), Some(b)) => b.cmp(&a),
+                _ => right.version.cmp(&left.version),
+            })
+    });
     builds
+}
+
+/// Reads the most recent `MlaGIT/<version>/manifest.json`.
+pub fn last_compiled(project_path: &Path) -> Option<CompiledBuild> {
+    compiled_builds(project_path).into_iter().next()
+}
+
+/// Release assets archived for `version` in `MlaGIT/<version>/`, keeping the
+/// archived file names (they are already the release names). Empty when that
+/// build was never archived.
+pub fn archived_release_assets(project_path: &Path, version: &str) -> Vec<ReleaseAsset> {
+    let clean = version.trim().trim_start_matches('v');
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    let directory = project_path.join("MlaGIT").join(clean);
+    let names: Vec<String> =
+        if let Ok(raw) = std::fs::read_to_string(directory.join("manifest.json")) {
+            serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|value| value.get("artifacts")?.as_array().cloned())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            std::fs::read_dir(&directory)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|path| path.is_file())
+                        .filter(|path| {
+                            !matches!(
+                                path.file_name().and_then(|name| name.to_str()),
+                                Some("manifest.json" | "build.log")
+                            )
+                        })
+                        .filter_map(|path| {
+                            path.file_name()
+                                .and_then(|name| name.to_str())
+                                .map(str::to_string)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+
+    names
         .into_iter()
-        .max_by(|left, right| left.built_at.cmp(&right.built_at))
+        .filter_map(|name| {
+            let path = directory.join(&name);
+            path.is_file().then_some(ReleaseAsset { name, path })
+        })
+        .collect()
 }
 
 fn tauri_requires_signing(project_path: &Path) -> bool {
@@ -2228,6 +2321,38 @@ mod tests {
         let last = last_compiled(dir.path()).unwrap();
         assert_eq!(last.version, "1.0.3");
         assert_eq!(last.built_at.as_deref(), Some("2026-12-06T10:00:00Z"));
+    }
+
+    #[test]
+    fn lists_every_compiled_build_and_its_archived_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        for (version, built_at, asset) in [
+            ("1.0.3", "2026-12-01T10:00:00Z", "app-1.0.3.exe"),
+            ("1.0.4", "2026-12-06T10:00:00Z", "app-1.0.4.exe"),
+        ] {
+            let folder = dir.path().join("MlaGIT").join(version);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(asset), "installer").unwrap();
+            fs::write(
+                folder.join("manifest.json"),
+                format!(
+                    r#"{{"version":"{version}","builtAt":"{built_at}","artifacts":["{asset}"]}}"#
+                ),
+            )
+            .unwrap();
+        }
+
+        let builds = compiled_builds(dir.path());
+        assert_eq!(builds.len(), 2);
+        assert_eq!(builds[0].version, "1.0.4");
+        assert_eq!(builds[0].artifacts, vec!["app-1.0.4.exe".to_string()]);
+        assert_eq!(builds[1].version, "1.0.3");
+
+        let old = archived_release_assets(dir.path(), "v1.0.3");
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].name, "app-1.0.3.exe");
+        assert!(old[0].path.ends_with("MlaGIT/1.0.3/app-1.0.3.exe"));
+        assert!(archived_release_assets(dir.path(), "9.9.9").is_empty());
     }
 
     #[test]

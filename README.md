@@ -86,6 +86,12 @@ En la página principal (**Resumen**) de cada proyecto:
   Sin repositorio de GitHub vinculado solo aparecen **Compilar** (el
   combinado y el de publicar necesitan GitHub).
 
+En **Compilaciones guardadas** aparece el historial de carpetas archivadas
+`MlaGIT/<versión>/` (versión, fecha y artefactos), cada una con **Abrir
+carpeta** y **Publicar**: publica esa compilación antigua tal cual está
+guardada, sin recompilarla y sin crear un commit nuevo (la release de esa
+versión se reutiliza y solo se suben los artefactos que falten).
+
 Antes de compilar, MlaGIT pide confirmar la versión que se escribirá en el
 proyecto y, tras un build correcto, muestra la lista de archivos que subirá a la
 release (incluido `latest.json`/`latest.yml` cuando corresponda) antes de

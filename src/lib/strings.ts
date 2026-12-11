@@ -268,6 +268,8 @@ export const strings = {
     confirmPublishBody: "Se subirán estos archivos a la release {tag}:",
     confirmPublishCommit:
       "Se creará un commit automático con los cambios pendientes antes de publicar.",
+    confirmPublishRepublish:
+      "Es una compilación guardada: se publicará tal cual, sin recompilarla ni crear un commit nuevo.",
     confirmPublishEmpty:
       "No se encontraron archivos para subir; se creará solo la release.",
     confirmPublishAction: "Publicar ahora",
@@ -298,6 +300,10 @@ export const strings = {
     manual: "Despliegue manual",
     lastPublished: "Última publicada",
     lastCompiled: "Última compilada",
+    compiledHistory: "Compilaciones guardadas",
+    compiledHistoryHint:
+      "Publica de nuevo cualquier compilación anterior sin recompilarla.",
+    publishShort: "Publicar",
     view: "Ver",
     suggest: "Siguiente:",
     patch: "Parche",

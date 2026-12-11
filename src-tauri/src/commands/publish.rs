@@ -286,23 +286,30 @@ fn release_assets_for(
         crate::db::queries::get_setting(conn, &artifacts_key(project_id))
     })?;
 
-    let assets = stored
-        .and_then(|raw| serde_json::from_str::<Vec<ReleaseAsset>>(&raw).ok())
-        .map(|assets| {
-            assets
-                .into_iter()
-                .filter(|asset| asset.path.exists())
-                .collect::<Vec<_>>()
-        })
-        .filter(|assets| !assets.is_empty())
-        .unwrap_or_else(|| {
-            publish::release_assets(
-                Path::new(&project_path),
-                &info.kind,
-                Some(tag),
-                signing,
-            )
-        });
+    // An archived build for this exact tag wins over the artifacts stored
+    // for the latest build, so an old compilation can be published again.
+    let archived = publish::archived_release_assets(Path::new(&project_path), tag);
+    let assets = if !archived.is_empty() {
+        archived
+    } else {
+        stored
+            .and_then(|raw| serde_json::from_str::<Vec<ReleaseAsset>>(&raw).ok())
+            .map(|assets| {
+                assets
+                    .into_iter()
+                    .filter(|asset| asset.path.exists())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|assets| !assets.is_empty())
+            .unwrap_or_else(|| {
+                publish::release_assets(
+                    Path::new(&project_path),
+                    &info.kind,
+                    Some(tag),
+                    signing,
+                )
+            })
+    };
 
     Ok((info, assets))
 }
@@ -517,7 +524,21 @@ pub async fn publish_release(
 ) -> AppResult<PublishedRelease> {
     let tag = valid_tag(&version)?;
     let (info, assets) = release_assets_for(&state, &project_id, &tag)?;
-    auto_commit_before_release(&state, &project_id, &tag)?;
+    // Re-publishing an older archived build must not stamp the current
+    // working tree with that old version's release commit.
+    let clean_tag = tag.trim_start_matches('v');
+    let is_old_archived = info
+        .last_compiled_version
+        .as_deref()
+        .map(|value| value.trim_start_matches('v') != clean_tag)
+        .unwrap_or(false)
+        && info
+            .compiled_versions
+            .iter()
+            .any(|build| build.version.trim_start_matches('v') == clean_tag);
+    if !is_old_archived {
+        auto_commit_before_release(&state, &project_id, &tag)?;
+    }
 
     let target = state
         .git_service()
