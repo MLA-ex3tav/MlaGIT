@@ -1531,6 +1531,21 @@ pub fn set_project_version(project_path: &Path, version: &str) -> AppResult<Vec<
         }
     }
 
+    for file in ["src/lib/app-info.ts", "src/app-info.ts", "app-info.ts"] {
+        let path = project_path.join(file);
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let pattern = Regex::new(r#"(?m)^(\s*version\s*:\s*")[^"]*(")"#).expect("app-info regex");
+        let updated = pattern
+            .replacen(&raw, 1, format!("${{1}}{base}${{2}}"))
+            .to_string();
+        if updated != raw {
+            std::fs::write(&path, updated)?;
+            changed.push(file.to_string());
+        }
+    }
+
     Ok(changed)
 }
 
@@ -2330,9 +2345,15 @@ mod tests {
             "name: demo\nversion: 1.0.3+10003\n",
         )
         .unwrap();
+        std::fs::create_dir_all(dir.path().join("src/lib")).unwrap();
+        std::fs::write(
+            dir.path().join("src/lib/app-info.ts"),
+            "export const APP_INFO = {\n  version: \"1.0.3\",\n  repo: \"mla/demo\",\n};\n",
+        )
+        .unwrap();
 
         let changed = set_project_version(dir.path(), "v1.0.4").unwrap();
-        assert_eq!(changed.len(), 5);
+        assert_eq!(changed.len(), 6);
 
         let package: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(dir.path().join("package.json")).unwrap(),
@@ -2358,6 +2379,10 @@ mod tests {
 
         let pubspec = std::fs::read_to_string(dir.path().join("pubspec.yaml")).unwrap();
         assert!(pubspec.contains("version: 1.0.4+10004"));
+
+        let app_info = std::fs::read_to_string(dir.path().join("src/lib/app-info.ts")).unwrap();
+        assert!(app_info.contains("version: \"1.0.4\""));
+        assert!(app_info.contains("repo: \"mla/demo\""));
 
         assert!(set_project_version(dir.path(), "1.0.4/../x").is_err());
     }

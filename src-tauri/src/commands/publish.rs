@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::{blocking, AppState};
 use crate::db::queries::list_provider_links;
@@ -8,7 +8,8 @@ use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
-    BuildInfo, BuildResult, GeneratedSigning, LastVersion, ReleaseAsset, UpdateSimulation,
+    BuildInfo, BuildResult, GeneratedSigning, LastVersion, ReleaseAsset, ReleaseFilePreview,
+    ReleasePreview, UpdateSimulation,
 };
 use crate::publish;
 
@@ -56,10 +57,20 @@ pub async fn publish_info(
 #[tauri::command]
 #[specta::specta]
 pub async fn publish_last_version(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<LastVersion> {
-    let project = state.git_service().project(&project_id)?;
+    let before = state.git_service().project(&project_id)?;
+    let service = state.service();
+    let id = project_id.clone();
+    let project = blocking(move || service.refresh_github_link(&id)).await?;
+
+    if before.github_owner != project.github_owner
+        || before.github_repo != project.github_repo
+    {
+        let _ = app.emit("project://touched", &project_id);
+    }
 
     if let Ok(releases) = state.github_service().releases(&project_id).await {
         if let Some(release) = releases.into_iter().next() {
@@ -125,16 +136,14 @@ pub async fn publish_build(
             ));
         }
         let target = requested.trim_start_matches('v');
-        if info.version.as_deref() != Some(target) {
-            let changed = publish::set_project_version(Path::new(&path), target)?;
-            if !changed.is_empty() {
-                version_note = Some(format!(
-                    "[versión] actualizada a {target} en {}",
-                    changed.join(", ")
-                ));
-            }
-            info.version = Some(target.to_string());
+        let changed = publish::set_project_version(Path::new(&path), target)?;
+        if !changed.is_empty() {
+            version_note = Some(format!(
+                "[versión] actualizada a {target} en {}",
+                changed.join(", ")
+            ));
         }
+        info.version = Some(target.to_string());
     }
 
     let mut command = info.build_command.ok_or_else(|| {
@@ -250,6 +259,74 @@ fn with_config_override(command: &str, relative_path: &str) -> String {
     } else {
         format!("{command} -- --config {relative_path}")
     }
+}
+
+fn valid_tag(version: &str) -> AppResult<String> {
+    let tag = version.trim().to_string();
+    if tag.is_empty()
+        || !tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+    {
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "versión inválida: usa solo letras, números, punto, guion o +",
+        ));
+    }
+    Ok(tag)
+}
+
+fn release_assets_for(
+    state: &AppState,
+    project_id: &str,
+    tag: &str,
+) -> AppResult<(BuildInfo, Vec<ReleaseAsset>)> {    let (project_path, info) = build_info(state, project_id)?;
+    let signing = signing_configured(state, project_id)?;
+    let stored = state.db.with(|conn| {
+        crate::db::queries::get_setting(conn, &artifacts_key(project_id))
+    })?;
+
+    let assets = stored
+        .and_then(|raw| serde_json::from_str::<Vec<ReleaseAsset>>(&raw).ok())
+        .map(|assets| {
+            assets
+                .into_iter()
+                .filter(|asset| asset.path.exists())
+                .collect::<Vec<_>>()
+        })
+        .filter(|assets| !assets.is_empty())
+        .unwrap_or_else(|| {
+            publish::release_assets(
+                Path::new(&project_path),
+                &info.kind,
+                Some(tag),
+                signing,
+            )
+        });
+
+    Ok((info, assets))
+}
+
+/// Commits every pending change before creating the release. Conflicts block
+/// the publish with a clear error instead of leaving a partial commit.
+fn auto_commit_before_release(
+    state: &AppState,
+    project_id: &str,
+    tag: &str,
+) -> AppResult<()> {
+    let service = state.git_service();
+    service.with_repo(project_id, |repo, _| {
+        let label = if tag.starts_with('v') {
+            tag.to_string()
+        } else {
+            format!("v{tag}")
+        };
+        crate::git::commit::commit_all(
+            repo,
+            &format!("chore(release): {label}"),
+        )?;
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -385,46 +462,62 @@ pub async fn publish_generate_signing(
 
 #[tauri::command]
 #[specta::specta]
+pub fn publish_release_preview(
+    state: State<'_, AppState>,
+    project_id: String,
+    version: String,
+) -> AppResult<ReleasePreview> {
+    let tag = valid_tag(&version)?;
+    let (info, assets) = release_assets_for(&state, &project_id, &tag)?;
+    let project = state.git_service().project(&project_id)?;
+    let owner = project.github_owner.ok_or_else(|| {
+        AppError::new(
+            ErrorCode::Config,
+            "el proyecto no está vinculado a un repositorio de GitHub",
+        )
+    })?;
+    let repo = project
+        .github_repo
+        .ok_or_else(|| AppError::new(ErrorCode::Config, "el proyecto no tiene repositorio"))?;
+
+    let mut files: Vec<ReleaseFilePreview> = assets
+        .iter()
+        .map(|asset| ReleaseFilePreview {
+            name: asset.name.clone(),
+            size: std::fs::metadata(&asset.path)
+                .ok()
+                .and_then(|meta| u32::try_from(meta.len()).ok()),
+            generated: false,
+        })
+        .collect();
+
+    let mobile = matches!(
+        info.kind.as_str(),
+        "capacitor" | "expo" | "react-native" | "flutter"
+    );
+    let includes_manifest =
+        mobile || publish::latest_manifest(&tag, &owner, &repo, &assets).is_some();
+    if includes_manifest {
+        files.push(ReleaseFilePreview {
+            name: "latest.json".to_string(),
+            size: None,
+            generated: true,
+        });
+    }
+
+    Ok(ReleasePreview { tag, files })
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn publish_release(
     state: State<'_, AppState>,
     project_id: String,
     version: String,
 ) -> AppResult<PublishedRelease> {
-    let tag = version.trim().to_string();
-    if tag.is_empty()
-        || !tag
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
-    {
-        return Err(AppError::new(
-            ErrorCode::Config,
-            "versión inválida: usa solo letras, números, punto, guion o +",
-        ));
-    }
-
-    let (project_path, info) = build_info(&state, &project_id)?;
-    let signing = signing_configured(&state, &project_id)?;
-
-    let stored = state.db.with(|conn| {
-        crate::db::queries::get_setting(conn, &artifacts_key(&project_id))
-    })?;
-    let assets: Vec<ReleaseAsset> = stored
-        .and_then(|raw| serde_json::from_str::<Vec<ReleaseAsset>>(&raw).ok())
-        .map(|assets| {
-            assets
-                .into_iter()
-                .filter(|asset| asset.path.exists())
-                .collect()
-        })
-        .filter(|assets: &Vec<ReleaseAsset>| !assets.is_empty())
-        .unwrap_or_else(|| {
-            publish::release_assets(
-                Path::new(&project_path),
-                &info.kind,
-                Some(tag.as_str()),
-                signing,
-            )
-        });
+    let tag = valid_tag(&version)?;
+    let (info, assets) = release_assets_for(&state, &project_id, &tag)?;
+    auto_commit_before_release(&state, &project_id, &tag)?;
 
     let target = state
         .git_service()

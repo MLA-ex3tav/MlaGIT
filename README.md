@@ -120,8 +120,10 @@ instalable). Los APK se buscan en
 
 **Compilar vX actualiza la versión del proyecto** antes de ejecutar el build:
 `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
-`android/app/build.gradle` (`versionName`/`versionCode`) y `pubspec.yaml` según
-el framework. Así los instaladores y el APK salen con `X`. Ese cambio queda en
+`android/app/build.gradle` (`versionName`/`versionCode`), `pubspec.yaml` y
+`src/lib/app-info.ts` (el `APP_INFO.version` que muestran las apps móviles
+generadas por MLAHUB) según el framework. Así los instaladores, el APK y la
+versión que muestra la app salen con `X`. Ese cambio queda en
 el working tree: haz **commit y push antes de publicar** para que el tag apunte a
 la versión correcta.
 

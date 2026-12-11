@@ -59,7 +59,9 @@
 - [ ] Con el proyecto en 1.0.3, compilar v1.0.4 actualiza `package.json`,
       `tauri.conf.json` y `Cargo.toml`, y genera `*1.0.4*.exe/.msi`.
 - [ ] En un proyecto móvil, compilar v1.0.4 actualiza `versionName`/`versionCode`
-      (o `pubspec.yaml`) y genera `*1.0.4.apk`.
+      (o `pubspec.yaml`), `src/lib/app-info.ts` y genera `*1.0.4.apk`.
+- [ ] La app móvil instalada muestra la versión nueva (`APP_INFO.version`), no
+      la anterior, tras actualizar el APK.
 - [ ] En Electron, compilar vX conserva `MLA-POS-Setup-<versión>.exe`, su
       `.blockmap` y `latest.yml`; publicar los sube con esos nombres.
 - [ ] En Electron no se suben `elevate.exe`, `win-unpacked` ni instaladores de
