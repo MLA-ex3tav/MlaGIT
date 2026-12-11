@@ -16,6 +16,8 @@ use crate::domain::github_api::{
 const API_BASE: &str = "https://api.github.com";
 const USER_AGENT: &str = "MlaGIT/0.1";
 const MAX_PAGES: usize = 10;
+/// GitHub rejects release assets larger than 2 GiB.
+const MAX_RELEASE_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -583,10 +585,10 @@ impl GithubClient {
             ));
         }
         let size = std::fs::metadata(file)?.len();
-        if size > 200 * 1024 * 1024 {
+        if exceeds_asset_limit(size) {
             return Err(AppError::new(
                 ErrorCode::Config,
-                format!("{name}: el archivo supera los 200 MB"),
+                format!("{name}: el archivo supera los 2 GB"),
             ));
         }
 
@@ -685,6 +687,10 @@ fn is_unknown_target(error: &AppError) -> bool {
             .unwrap_or_default()
             .to_lowercase()
             .contains("target_commitish")
+}
+
+fn exceeds_asset_limit(size: u64) -> bool {
+    size > MAX_RELEASE_ASSET_BYTES
 }
 
 fn api_error(status: u16, remaining: &str, details: String) -> AppError {
@@ -1255,5 +1261,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(name, "demo-1.0.0.msi");
+    }
+
+    #[test]
+    fn asset_limit_matches_githubs_two_gib() {
+        // Installers above 200 MB (e.g. a 291 MB Electron setup) must upload.
+        assert!(!exceeds_asset_limit(291_152_727));
+        assert!(!exceeds_asset_limit(MAX_RELEASE_ASSET_BYTES));
+        assert!(exceeds_asset_limit(MAX_RELEASE_ASSET_BYTES + 1));
     }
 }
