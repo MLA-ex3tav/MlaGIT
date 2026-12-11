@@ -71,21 +71,25 @@ En la página principal (**Resumen**) de cada proyecto:
   relanza el último deployment con el último commit, Netlify lanza un build y
   Cloudflare abre su panel para el despliegue manual.
 - **Apps de escritorio y móviles** (Tauri, Electron, Capacitor, Expo, React
-  Native, Flutter): versión editable, **Compilar vX** con el comando adecuado
+  Native, Flutter): versión editable y un botón **Compilar y publicar vX**
   (Electron usa `make`/`dist`; Tauri `tauri build`; Capacitor/RN ejecutan
-  Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`) y
-  **Publicar vX en GitHub** (solo aparece cuando la última compilada es más nueva
-  que la publicada), que crea el tag y la release en la branch actual (si esa
-  branch no existe en GitHub, como en un proyecto sin remoto, usa la branch por
-  defecto del repositorio) y
-  **sube los archivos del último build**: en Tauri y móvil con el nombre del
+  Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`) que
+  compila y, si el build termina bien, prepara la publicación en GitHub: crea
+  el tag y la release en la branch actual (si esa branch no existe en GitHub,
+  como en un proyecto sin remoto, usa la branch por defecto del repositorio) y
+  **sube los archivos del build**: en Tauri y móvil con el nombre del
   proyecto (`MiApp-1.0.3.exe`, `MiApp-1.0.3.msi`, `MiApp-1.0.3.sig`,
   `latest.json`, `MiApp-1.0.3.apk`); en Electron se conservan los nombres de
   electron-builder (`MLA-POS-Setup-1.4.6.exe`, su `.blockmap` y `latest.yml`).
+  Si ya hay una compilación más nueva que la publicada y la versión del
+  campo coincide con ella, el mismo botón pasa a ser **Publicar en GitHub vX**
+  y publica sin recompilar. Sin repositorio de GitHub vinculado, el botón
+  solo compila.
 
 Antes de compilar, MlaGIT pide confirmar la versión que se escribirá en el
-proyecto. Antes de publicar, muestra la lista de archivos que subirá a la
-release (incluido `latest.json`/`latest.yml` cuando corresponda) y crea un
+proyecto y, tras un build correcto, muestra la lista de archivos que subirá a la
+release (incluido `latest.json`/`latest.yml` cuando corresponda) antes de
+publicar; si el build falla, no se publica nada. Al publicar crea un
 commit automático con los cambios pendientes, con el mensaje
 `chore(release): vX`.
 

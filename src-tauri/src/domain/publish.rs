@@ -57,6 +57,21 @@ pub struct ReleaseAsset {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct ReleaseFilePreview {
+    pub name: String,
+    pub size: Option<u32>,
+    pub generated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleasePreview {
+    pub tag: String,
+    pub files: Vec<ReleaseFilePreview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderDeployResult {
     pub provider: ProviderId,
     pub triggered: bool,

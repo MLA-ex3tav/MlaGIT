@@ -19,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       publishInfo: vi.fn(),
       publishBuild: vi.fn(),
       publishRelease: vi.fn(),
+      publishReleasePreview: vi.fn(),
       publishLastVersion: vi.fn(),
       publishSetSigning: vi.fn(),
       publishClearSigning: vi.fn(),
@@ -61,6 +62,13 @@ describe("PublishPanel", () => {
     });
     vi.mocked(api.publishSetSigning).mockResolvedValue(null);
     vi.mocked(api.publishClearSigning).mockResolvedValue(null);
+    vi.mocked(api.publishReleasePreview).mockResolvedValue({
+      tag: "0.2.0",
+      files: [
+        { name: "app_0.2.0_x64.msi", size: 2048, generated: false },
+        { name: "latest.json", size: null, generated: true },
+      ],
+    });
     vi.mocked(api.providersDeploy).mockResolvedValue({
       provider: "vercel",
       triggered: true,
@@ -138,23 +146,77 @@ describe("PublishPanel", () => {
 
     renderPanel();
 
+    // Un solo botón: compila y, al terminar bien, abre la revisión para publicar.
     await user.click(
-      await screen.findByRole("button", { name: /compilar v0\.2\.0/i }),
+      await screen.findByRole("button", {
+        name: /compilar y publicar v0\.2\.0/i,
+      }),
+    );
+    expect(api.publishBuild).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("dialog", { name: /compilar y publicar v0\.2\.0/i }),
+    ).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("button", { name: /^compilar y publicar$/i }),
     );
     expect(api.publishBuild).toHaveBeenCalledWith("p1", "0.2.0");
-    expect(
-      screen.getByText(/app_0\.2\.0_x64\.msi/i),
-    ).toBeInTheDocument();
+    expect(screen.getByDisplayValue("0.2.1")).toBeInTheDocument();
+    expect(api.publishReleasePreview).toHaveBeenCalledWith("p1", "0.2.0");
 
+    expect(await screen.findByText("latest.json")).toBeInTheDocument();
     await user.click(
-      screen.getByRole("button", {
-        name: /publicar en github (v)?0\.2\.0/i,
-      }),
+      await screen.findByRole("button", { name: /publicar ahora/i }),
     );
     expect(api.publishRelease).toHaveBeenCalledWith("p1", "0.2.0");
     expect(
       await screen.findByText(/archivos subidos a github/i),
     ).toBeInTheDocument();
+  });
+
+  it("si la compilación falla, el botón combinado no publica", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishBuild).mockClear();
+    vi.mocked(api.publishReleasePreview).mockClear();
+    vi.mocked(api.publishRelease).mockClear();
+    vi.mocked(api.publishBuild).mockResolvedValueOnce({
+      success: false,
+      command: "npm run tauri build",
+      output: "boom",
+      durationMs: 10,
+      exitCode: 1,
+      artifacts: [],
+      artifactsDir: null,
+    });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "0.2.0",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: /compilar y publicar v0\.2\.0/i,
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /^compilar y publicar$/i }),
+    );
+
+    expect(api.publishBuild).toHaveBeenCalledWith("p1", "0.2.0");
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+    expect(api.publishReleasePreview).not.toHaveBeenCalled();
+    expect(api.publishRelease).not.toHaveBeenCalled();
   });
 
   it("muestra la última versión y sugiere el siguiente parche/menor/mayor", async () => {    const user = userEvent.setup();
@@ -188,6 +250,127 @@ describe("PublishPanel", () => {
     expect(screen.getByDisplayValue("1.1.0")).toBeInTheDocument();
   });
 
+  it("avisa si la versión ya está compilada y sugiere la siguiente", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishBuild).mockClear();
+    vi.mocked(api.publishLastVersion).mockResolvedValue({
+      version: "v1.0.3",
+      source: "GitHub",
+      url: "https://github.com/mla/demo/releases/tag/v1.0.3",
+    });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "1.0.3",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    const input = await screen.findByDisplayValue("1.0.4");
+    // Vuelve a escribir la versión ya compilada/publicada.
+    await user.clear(input);
+    await user.type(input, "1.0.3");
+    await user.click(
+      screen.getByRole("button", { name: /compilar y publicar v1\.0\.3/i }),
+    );
+
+    expect(
+      await screen.findByText(/ya está compilada y publicada/i),
+    ).toBeInTheDocument();
+    expect(api.publishBuild).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /usar v1\.0\.4/i }));
+    expect(screen.getByDisplayValue("1.0.4")).toBeInTheDocument();
+    expect(screen.queryByText(/ya está compilada/i)).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /^compilar y publicar$/i }),
+    );
+    expect(api.publishBuild).toHaveBeenCalledWith("p1", "1.0.4");
+  });
+
+  it("no ofrece publicar si la compilada ya está publicada", async () => {
+    vi.mocked(api.publishLastVersion).mockResolvedValue({
+      version: "v1.0.3",
+      source: "GitHub",
+      url: "https://github.com/mla/demo/releases/tag/v1.0.3",
+    });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "1.0.3",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    expect(await screen.findByText(/última compilada/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /publicar en github/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("ofrece publicar cuando hay una compilada nueva", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishReleasePreview).mockResolvedValueOnce({
+      tag: "v1.0.4",
+      files: [{ name: "app_1.0.4_x64.msi", size: 2048, generated: false }],
+    });
+    vi.mocked(api.publishLastVersion).mockResolvedValue({
+      version: "v1.0.3",
+      source: "GitHub",
+      url: "https://github.com/mla/demo/releases/tag/v1.0.3",
+    });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "1.0.4",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.4",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.4",
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    // El botón único detecta el build pendiente y publica sin recompilar.
+    await user.click(
+      await screen.findByRole("button", {
+        name: /publicar en github v1\.0\.4/i,
+      }),
+    );
+    expect(api.publishBuild).not.toHaveBeenCalled();
+    expect(api.publishReleasePreview).toHaveBeenCalledWith("p1", "v1.0.4");
+    expect(await screen.findByText("app_1.0.4_x64.msi")).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", { name: /publicar ahora/i }),
+    );
+    expect(api.publishRelease).toHaveBeenCalledWith("p1", "v1.0.4");
+  });
+
   it("pide la clave de firma para builds de Tauri con updater", async () => {
     const user = userEvent.setup();
     vi.mocked(api.publishInfo).mockResolvedValue({
@@ -211,7 +394,7 @@ describe("PublishPanel", () => {
       await screen.findByText(/firma de actualizaciones/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /compilar v0\.2\.0/i }),
+      screen.getByRole("button", { name: /compilar y publicar v0\.2\.0/i }),
     ).not.toBeDisabled();
 
     await user.click(screen.getByText(/firma de actualizaciones/i));
@@ -265,6 +448,7 @@ describe("PublishPanel", () => {
 
     renderPanel();
 
+    await user.click(await screen.findByText(/detalles técnicos/i));
     await user.click(
       await screen.findByRole("button", { name: /simular actualización/i }),
     );

@@ -243,6 +243,35 @@ export const strings = {
     compiling: "Compilando",
     publishing: "Publicando",
     deploying: "Desplegando en",
+    preparingFiles: "Preparando…",
+    confirmBuildTitle: "Compilar v{version}",
+    confirmBuildBody:
+      "Se actualizará la versión del proyecto a v{version} y se compilará. ¿Continuar?",
+    confirmBuildCurrentBody:
+      "Se compilará la versión actual del proyecto. ¿Continuar?",
+    confirmBuildAction: "Compilar ahora",
+    buildAndPublish: "Compilar y publicar",
+    confirmBuildAndPublishTitle: "Compilar y publicar v{version}",
+    confirmBuildAndPublishBody:
+      "Se actualizará la versión del proyecto a v{version}, se compilará y se preparará la publicación en GitHub con esos artefactos. ¿Continuar?",
+    confirmBuildAndPublishCurrentBody:
+      "Se compilará la versión actual y se preparará la publicación en GitHub con esos artefactos. ¿Continuar?",
+    confirmBuildAndPublishAction: "Compilar y publicar",
+    alreadyCompiledPending:
+      "v{version} ya está compilada y pendiente de publicar. Compilarla de nuevo sobrescribirá el build.",
+    alreadyCompiledPublished:
+      "v{version} ya está compilada y publicada. Compilarla de nuevo generará el mismo número de versión.",
+    useSuggestedVersion: "Usar v{version}",
+    currentVersion: "Versión actual",
+    targetVersion: "Versión a compilar",
+    confirmPublishTitle: "Publicar en GitHub",
+    confirmPublishBody: "Se subirán estos archivos a la release {tag}:",
+    confirmPublishCommit:
+      "Se creará un commit automático con los cambios pendientes antes de publicar.",
+    confirmPublishEmpty:
+      "No se encontraron archivos para subir; se creará solo la release.",
+    confirmPublishAction: "Publicar ahora",
+    generatedOnUpload: "se generará",
     signingReady: "Configurada",
     signingPending: "Sin clave",
     version: "Versión",
@@ -324,6 +353,6 @@ export const strings = {
     savedTo: "Guardado en",
     openFolder: "Abrir carpeta",
     versionMismatch:
-      "Proyecto en v{project}; al compilar se actualizará a v{publish}. Haz commit antes de publicar.",
+      "Proyecto en v{project}; al compilar se actualizará a v{publish}. El commit se hará automáticamente al publicar.",
   },
 } as const;

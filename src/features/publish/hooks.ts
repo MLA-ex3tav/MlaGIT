@@ -7,6 +7,7 @@ export function usePublishInfo(projectId: string) {
     queryKey: ["publish", projectId],
     queryFn: () => api.publishInfo(projectId),
     staleTime: 30_000,
+    meta: { silent: true },
   });
 }
 
@@ -15,5 +16,6 @@ export function useLastVersion(projectId: string) {
     queryKey: ["publish", projectId, "last-version"],
     queryFn: () => api.publishLastVersion(projectId),
     staleTime: 60_000,
+    meta: { silent: true },
   });
 }

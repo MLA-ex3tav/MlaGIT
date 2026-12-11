@@ -54,8 +54,11 @@
 - [ ] Publicar crea el tag con el estilo de las releases existentes.
 - [ ] En **Resumen** aparece la tarjeta de publicación; en un proyecto web solo
       salen los botones de despliegue y **no** aparece "Compilar".
-- [ ] "Compilar vX" (solo escritorio) ejecuta el build y muestra salida,
-      duración y resultado.
+- [ ] "Compilar y publicar vX" (solo escritorio) ejecuta el build y muestra
+      salida, duración y resultado; al terminar bien abre la revisión de
+      archivos para publicar, y si el build falla no publica nada.
+- [ ] Con una compilación pendiente de publicar y la misma versión en el
+      campo, el botón pasa a "Publicar en GitHub vX" y publica sin recompilar.
 - [ ] Con el proyecto en 1.0.3, compilar v1.0.4 actualiza `package.json`,
       `tauri.conf.json` y `Cargo.toml`, y genera `*1.0.4*.exe/.msi`.
 - [ ] En un proyecto móvil, compilar v1.0.4 actualiza `versionName`/`versionCode`

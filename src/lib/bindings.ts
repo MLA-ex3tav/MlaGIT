@@ -58,6 +58,7 @@ export const commands = {
 	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
 	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
 	publishBuild: (projectId: string, version: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version }, options),
+	publishReleasePreview: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePreview_Serialize>("publish_release_preview", { projectId, version }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
 	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
 	publishSimulateUpdate: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<UpdateSimulation_Serialize>("publish_simulate_update", { projectId }, options),
@@ -583,6 +584,20 @@ export type RateLimit = {
 	resetAt: number,
 };
 
+export type ReleaseFilePreview = ReleaseFilePreview_Serialize | ReleaseFilePreview_Deserialize;
+
+export type ReleaseFilePreview_Deserialize = {
+	name: string,
+	size?: number | null,
+	generated: boolean,
+};
+
+export type ReleaseFilePreview_Serialize = {
+	name: string,
+	size: number | null,
+	generated: boolean,
+};
+
 export type ReleaseInfo = ReleaseInfo_Serialize | ReleaseInfo_Deserialize;
 
 export type ReleaseInfo_Deserialize = {
@@ -603,6 +618,18 @@ export type ReleaseInfo_Serialize = {
 	createdAt: string,
 	url: string,
 	body: string | null,
+};
+
+export type ReleasePreview = ReleasePreview_Serialize | ReleasePreview_Deserialize;
+
+export type ReleasePreview_Deserialize = {
+	tag: string,
+	files: ReleaseFilePreview_Deserialize[],
+};
+
+export type ReleasePreview_Serialize = {
+	tag: string,
+	files: ReleaseFilePreview_Serialize[],
 };
 
 export type SigningCandidate = SigningCandidate_Serialize | SigningCandidate_Deserialize;

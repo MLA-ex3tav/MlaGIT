@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { RefreshCwIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,11 +27,12 @@ import type {
   ProviderDeployResult,
   ProviderId,
   PublishedRelease,
+  ReleasePreview,
   UpdateSimulation,
 } from "@/lib/bindings";
 import { fileName, formatDateTime, providerLabels } from "@/lib/format";
 import { strings } from "@/lib/strings";
-import { bumpVersion } from "@/lib/version";
+import { bumpVersion, cleanVersion, isVersionNewer } from "@/lib/version";
 import { cn } from "@/lib/utils";
 
 import { useLastVersion, usePublishInfo } from "./hooks";
@@ -74,6 +84,13 @@ function SimRow({
   );
 }
 
+function formatSize(size?: number | null) {
+  if (size == null) return null;
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function PublishPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const info = usePublishInfo(project.id);
@@ -88,6 +105,23 @@ export function PublishPanel({ project }: { project: Project }) {
   const [signingKey, setSigningKey] = useState("");
   const [signingPassword, setSigningPassword] = useState("");
   const [simulation, setSimulation] = useState<UpdateSimulation | null>(null);
+  const [lastBuiltVersion, setLastBuiltVersion] = useState<string | null>(null);
+  const [publishedTag, setPublishedTag] = useState<string | null>(null);
+  const [footerEl, setFooterEl] = useState<HTMLElement | null>(null);
+  const [pendingBuild, setPendingBuild] = useState<{
+    target: string;
+    publishAfter: boolean;
+  } | null>(null);
+  const [pendingPublish, setPendingPublish] = useState<ReleasePreview | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setFooterEl(
+      document.getElementById(`publish-actions-${project.id}`),
+    );
+    return () => setFooterEl(null);
+  }, [project.id]);
 
   useEffect(() => {
     if (initialized.current || !info.isFetched || !last.isFetched) return;
@@ -101,27 +135,103 @@ export function PublishPanel({ project }: { project: Project }) {
     initialized.current = true;
   }, [info.isFetched, info.data, last.isFetched, last.data]);
 
+  const applyBuildResult = (result: BuildResult, target: string): boolean => {
+    setBuildResult(result);
+    if (!result.success) {
+      toast.error(strings.publish.buildFailed);
+      return false;
+    }
+    const built = cleanVersion(target) ?? cleanVersion(info.data?.version);
+    if (built) {
+      setLastBuiltVersion(built);
+      const next = bumpVersion(built, "patch");
+      if (next) {
+        setVersion((current) =>
+          cleanVersion(current) === built ? next : current,
+        );
+      }
+    }
+    toast.success(`${strings.publish.buildOk}${built ? ` v${built}` : ""}`);
+    void queryClient.invalidateQueries({
+      queryKey: ["publish", project.id],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["git", project.id],
+    });
+    return true;
+  };
+
   const build = useMutation({
-    mutationFn: () =>
-      api.publishBuild(project.id, version.trim() || undefined),
-    onSuccess: (result) => {
-      setBuildResult(result);
-      if (result.success) {
-        toast.success(`${strings.publish.buildOk}${versionLabel}`);
-        void queryClient.invalidateQueries({
-          queryKey: ["publish", project.id],
-        });
-      } else {
-        toast.error(strings.publish.buildFailed);
+    mutationFn: (target: string) =>
+      api.publishBuild(project.id, target.trim() || undefined),
+    meta: { silent: true },
+    onSuccess: (result, target) => {
+      applyBuildResult(result, target);
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  // One-flow button: build first and, only when it succeeds, prepare the
+  // release preview so the usual publish confirmation opens automatically.
+  const buildAndPublish = useMutation({
+    mutationFn: async (target: string) => {
+      const result = await api.publishBuild(
+        project.id,
+        target.trim() || undefined,
+      );
+      if (!result.success) {
+        return {
+          result,
+          preview: null as ReleasePreview | null,
+          previewError: null as string | null,
+        };
+      }
+      const built =
+        cleanVersion(target) ??
+        cleanVersion(info.data?.version) ??
+        cleanVersion(result.artifactsDir?.split(/[\\/]/).pop());
+      if (!built) {
+        return {
+          result,
+          preview: null as ReleasePreview | null,
+          previewError: null as string | null,
+        };
+      }
+      const prefix = (last.data?.version ?? publishedTag ?? "").startsWith("v")
+        ? "v"
+        : "";
+      try {
+        const preview = await api.publishReleasePreview(
+          project.id,
+          `${prefix}${built}`,
+        );
+        return { result, preview: preview as ReleasePreview | null, previewError: null as string | null };
+      } catch (error) {
+        return {
+          result,
+          preview: null as ReleasePreview | null,
+          previewError: toAppError(error).message,
+        };
+      }
+    },
+    meta: { silent: true },
+    onSuccess: ({ result, preview, previewError }, target) => {
+      if (!applyBuildResult(result, target)) return;
+      if (preview) {
+        setPendingPublish(preview);
+      } else if (previewError) {
+        toast.error(previewError);
       }
     },
     onError: (error) => toast.error(toAppError(error).message),
   });
 
   const publishRelease = useMutation({
-    mutationFn: () => api.publishRelease(project.id, releaseTag),
+    mutationFn: (tag: string) => api.publishRelease(project.id, tag),
+    meta: { silent: true },
     onSuccess: (created) => {
       setRelease(created);
+      setPublishedTag(created.release.tag);
       toast.success(
         created.uploaded.length > 0
           ? `${strings.publish.released} · ${created.uploaded.length} archivos subidos`
@@ -131,7 +241,17 @@ export function PublishPanel({ project }: { project: Project }) {
         queryKey: ["publish", project.id],
       });
       void queryClient.invalidateQueries({ queryKey: ["github"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["git", project.id],
+      });
     },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  const previewRelease = useMutation({
+    mutationFn: () => api.publishReleasePreview(project.id, publishTag),
+    meta: { silent: true },
+    onSuccess: (preview) => setPendingPublish(preview),
     onError: (error) => toast.error(toAppError(error).message),
   });
 
@@ -155,6 +275,7 @@ export function PublishPanel({ project }: { project: Project }) {
   const deploy = useMutation({
     mutationFn: (providerId: ProviderId) =>
       api.providersDeploy(project.id, providerId),
+    meta: { silent: true },
     onSuccess: (result) => {
       setDeployResult(result);
       if (result.triggered) {
@@ -241,11 +362,118 @@ export function PublishPanel({ project }: { project: Project }) {
   };
 
   const isWeb = info.data?.isWeb ?? false;
+  const publishedVersion = isVersionNewer(publishedTag, last.data?.version)
+    ? publishedTag
+    : (last.data?.version ?? publishedTag ?? null);
+  const compiledVersion =
+    lastBuiltVersion ?? info.data?.lastCompiledVersion ?? null;
+  const compiledIsInfo =
+    cleanVersion(compiledVersion) ===
+    cleanVersion(info.data?.lastCompiledVersion);
+  const hasGithub = Boolean(project.githubOwner && project.githubRepo);
+  const canPublish = hasGithub && isVersionNewer(compiledVersion, publishedVersion);
+  const compiledPendingPublish = isVersionNewer(compiledVersion, publishedVersion);
+  const suggestionBase = compiledPendingPublish
+    ? compiledVersion
+    : publishedVersion;
+  const publishedUrl = release?.release.url ?? last.data?.url ?? null;
+  const tagPrefix = (last.data?.version ?? publishedTag ?? "").startsWith("v")
+    ? "v"
+    : "";
+  const publishTag = compiledVersion
+    ? `${tagPrefix}${cleanVersion(compiledVersion) ?? ""}`
+    : "";
+  const publishingTag = publishRelease.variables ?? publishTag;
+  const buildTarget = pendingBuild?.target.trim() ?? "";
+  const buildPublishesAfter = pendingBuild?.publishAfter ?? false;
+  const buildVersion = cleanVersion(buildTarget);
+  const buildIsAlreadyCompiled = Boolean(
+    buildVersion && buildVersion === cleanVersion(compiledVersion),
+  );
+  const suggestedAfterBuild = buildVersion
+    ? bumpVersion(buildVersion, "patch")
+    : null;
   const versionLabel = version.trim() ? ` v${version.trim()}` : "";
-  const tagPrefix = last.data?.version?.startsWith("v") ? "v" : "";
-  const releaseTag = `${tagPrefix}${version.trim()}`;
+  const buildLabel = build.variables
+    ? ` v${cleanVersion(build.variables) ?? build.variables}`
+    : versionLabel;
+  const combinedLabel = buildAndPublish.variables
+    ? ` v${cleanVersion(buildAndPublish.variables) ?? buildAndPublish.variables}`
+    : versionLabel;
+  const inputClean = cleanVersion(version.trim());
+  const compiledClean = cleanVersion(compiledVersion);
+  // A build from a previous session is already waiting to be published and
+  // the input still points at it: the single button only publishes it.
+  const publishOnlyTarget =
+    canPublish && inputClean !== null && inputClean === compiledClean
+      ? publishTag
+      : null;
+  const busy =
+    build.isPending ||
+    buildAndPublish.isPending ||
+    publishRelease.isPending ||
+    previewRelease.isPending;
   const canBuild = Boolean(info.data?.buildCommand);
   const signingRequired = Boolean(info.data?.requiresSigning);
+
+  const actionBar = !isWeb ? (
+    <div className="rounded-t-2xl border border-b-0 border-border/70 bg-card/95 px-7 py-3 shadow-[0_-10px_30px_rgba(0,0,0,0.12)] backdrop-blur">
+      <div className="mx-auto max-w-5xl">
+        {build.isPending ? (
+          <TaskProgress
+            label={`${strings.publish.compiling}${buildLabel}`}
+            detail={info.data?.buildCommand}
+            className="mb-2 bg-background/50"
+          />
+        ) : null}
+
+        {buildAndPublish.isPending ? (
+          <TaskProgress
+            label={`${strings.publish.buildAndPublish}${combinedLabel}…`}
+            detail={info.data?.buildCommand}
+            className="mb-2 bg-background/50"
+          />
+        ) : null}
+
+        {publishRelease.isPending ? (
+          <TaskProgress
+            label={`${strings.publish.publishing} ${publishingTag}`}
+            className="mb-2 bg-background/50"
+          />
+        ) : null}
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            size="lg"
+            className="h-11 flex-1 rounded-xl text-[13.5px]"
+            onClick={() => {
+              if (publishOnlyTarget) {
+                previewRelease.mutate();
+              } else {
+                setPendingBuild({
+                  target: version.trim(),
+                  publishAfter: hasGithub,
+                });
+              }
+            }}
+            disabled={busy || !canBuild}
+          >
+            {publishOnlyTarget
+              ? previewRelease.isPending
+                ? strings.publish.preparingFiles
+                : `${strings.publish.release} ${publishTag}`
+              : buildAndPublish.isPending
+                ? `${strings.publish.compiling}${combinedLabel}…`
+                : build.isPending
+                  ? `${strings.publish.compiling}${buildLabel}…`
+                  : hasGithub
+                    ? `${strings.publish.buildAndPublish}${versionLabel}`
+                    : `${strings.publish.build}${versionLabel}`}
+          </Button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   if (info.isLoading) {
     return (
@@ -265,21 +493,56 @@ export function PublishPanel({ project }: { project: Project }) {
 
   return (
     <section className="border-b border-border/70 pb-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <div>
         <h2 className="font-heading text-[28px] leading-none">
           {isWeb ? strings.publish.deployTitle : strings.publish.title}
         </h2>
-        {last.data?.version ? (
-          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span>{strings.publish.lastPublished}</span>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-border/60 pb-3 text-[11.5px] text-muted-foreground">
+        <p className="flex items-center gap-1.5">
+          <span>{strings.publish.lastPublished}</span>
+          <span className="font-mono tabular-nums text-foreground">
+            {last.isFetching && !publishedVersion
+              ? "…"
+              : (publishedVersion ?? "—")}
+          </span>
+          {publishedUrl ? (
+            <InlineLink onClick={() => void openUrl(publishedUrl)}>
+              {strings.publish.view}
+            </InlineLink>
+          ) : null}
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => void last.refetch()}
+            disabled={last.isFetching}
+            aria-label="Actualizar versión publicada"
+            title="Actualizar versión publicada"
+          >
+            <RefreshCwIcon className={last.isFetching ? "animate-spin" : undefined} />
+          </Button>
+        </p>
+
+        {!isWeb ? (
+          <p className="flex items-center gap-1.5">
+            <span>{strings.publish.lastCompiled}</span>
             <span className="font-mono tabular-nums text-foreground">
-              {last.data.version}
+              {compiledVersion ?? "—"}
             </span>
-            {last.data.url ? (
+            {compiledIsInfo && info.data?.lastCompiledAt ? (
+              <span>· {formatDateTime(info.data.lastCompiledAt)}</span>
+            ) : null}
+            {compiledIsInfo && info.data?.lastCompiledDir ? (
               <InlineLink
-                onClick={() => void openUrl(last.data?.url as string)}
+                onClick={() =>
+                  void openPath(
+                    info.data?.lastCompiledDir as string,
+                  ).catch(() => undefined)
+                }
               >
-                {strings.publish.view}
+                {strings.publish.openFolder}
               </InlineLink>
             ) : null}
           </p>
@@ -351,65 +614,15 @@ export function PublishPanel({ project }: { project: Project }) {
                 onChange={(event) => setVersion(event.target.value)}
               />
             </div>
-            <Button
-              size="lg"
-              variant="outline"
-              onClick={() => build.mutate()}
-              disabled={build.isPending || publishRelease.isPending || !canBuild}
-            >
-              {build.isPending
-                ? strings.publish.building
-                : `${strings.publish.build}${versionLabel}`}
-            </Button>
-            <Button
-              size="lg"
-              onClick={() => publishRelease.mutate()}
-              disabled={
-                publishRelease.isPending || build.isPending || !version.trim()
-              }
-            >
-              {publishRelease.isPending
-                ? strings.publish.releasing
-                : `${strings.publish.release} ${releaseTag}`}
-            </Button>
-            {info.data?.kind === "tauri" ? (
-              <Button
-                size="lg"
-                variant="outline"
-                onClick={() => simulateUpdate.mutate()}
-                disabled={
-                  simulateUpdate.isPending ||
-                  build.isPending ||
-                  publishRelease.isPending
-                }
-              >
-                {simulateUpdate.isPending
-                  ? strings.publish.simulating
-                  : strings.publish.simulate}
-              </Button>
-            ) : null}
           </div>
 
-          {build.isPending ? (
-            <TaskProgress
-              label={`${strings.publish.compiling}${versionLabel}`}
-              detail={info.data?.buildCommand}
-            />
-          ) : null}
-
-          {publishRelease.isPending ? (
-            <TaskProgress
-              label={`${strings.publish.publishing} ${releaseTag}`}
-            />
-          ) : null}
-
-          {last.data?.version ? (
+          {suggestionBase ? (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="text-muted-foreground">
                 {strings.publish.suggest}
               </span>
               {(["patch", "minor", "major"] as const).map((kind) => {
-                const suggested = bumpVersion(last.data?.version, kind);
+                const suggested = bumpVersion(suggestionBase, kind);
                 if (!suggested) return null;
                 const label =
                   kind === "patch"
@@ -573,38 +786,8 @@ export function PublishPanel({ project }: { project: Project }) {
             </Disclosure>
           ) : null}
 
-          <Disclosure
-            title={strings.publish.details}
-            summary={
-              info.data?.lastCompiledVersion
-                ? `v${info.data.lastCompiledVersion}`
-                : undefined
-            }
-          >
+          <Disclosure title={strings.publish.details}>
             <div className="space-y-2.5">
-              {info.data?.lastCompiledVersion ? (
-                <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                  <span>{strings.publish.lastCompiled}</span>
-                  <span className="font-mono tabular-nums text-foreground">
-                    {info.data.lastCompiledVersion}
-                  </span>
-                  {info.data.lastCompiledAt ? (
-                    <span>· {formatDateTime(info.data.lastCompiledAt)}</span>
-                  ) : null}
-                  {info.data.lastCompiledDir ? (
-                    <InlineLink
-                      onClick={() =>
-                        void openPath(
-                          info.data?.lastCompiledDir as string,
-                        ).catch(() => undefined)
-                      }
-                    >
-                      {strings.publish.openFolder}
-                    </InlineLink>
-                  ) : null}
-                </p>
-              ) : null}
-
               <div>
                 <p className="text-[10.5px] text-muted-foreground">
                   {strings.publish.command}
@@ -613,6 +796,26 @@ export function PublishPanel({ project }: { project: Project }) {
                   {info.data?.buildCommand ?? "—"}
                 </p>
               </div>
+
+              {info.data?.kind === "tauri" ? (
+                <div className="flex justify-end">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => simulateUpdate.mutate()}
+                    disabled={
+                      simulateUpdate.isPending ||
+                      build.isPending ||
+                      buildAndPublish.isPending ||
+                      publishRelease.isPending
+                    }
+                  >
+                    {simulateUpdate.isPending
+                      ? strings.publish.simulating
+                      : strings.publish.simulate}
+                  </Button>
+                </div>
+              ) : null}
 
               {["capacitor", "expo", "react-native", "flutter"].includes(
                 info.data?.kind ?? "",
@@ -623,6 +826,12 @@ export function PublishPanel({ project }: { project: Project }) {
               ) : null}
             </div>
           </Disclosure>
+
+          {actionBar
+            ? footerEl
+              ? createPortal(actionBar, footerEl)
+              : actionBar
+            : null}
 
           {buildResult ? (
             <div className="space-y-1.5">
@@ -782,6 +991,194 @@ export function PublishPanel({ project }: { project: Project }) {
           ) : null}
         </div>
       )}
+
+      <Dialog
+        open={pendingBuild !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBuild(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {buildPublishesAfter
+                ? buildVersion
+                  ? strings.publish.confirmBuildAndPublishTitle.replace(
+                      "{version}",
+                      buildVersion,
+                    )
+                  : strings.publish.buildAndPublish
+                : buildVersion
+                  ? strings.publish.confirmBuildTitle.replace(
+                      "{version}",
+                      buildVersion,
+                    )
+                  : "Compilar"}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 text-[13px]">
+            <p className="leading-relaxed text-muted-foreground">
+              {buildPublishesAfter
+                ? buildVersion
+                  ? strings.publish.confirmBuildAndPublishBody.replace(
+                      "{version}",
+                      buildVersion,
+                    )
+                  : strings.publish.confirmBuildAndPublishCurrentBody
+                : buildVersion
+                  ? strings.publish.confirmBuildBody.replace(
+                      "{version}",
+                      buildVersion,
+                    )
+                  : strings.publish.confirmBuildCurrentBody}
+            </p>
+
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+              <dt className="text-muted-foreground">
+                {strings.publish.currentVersion}
+              </dt>
+              <dd className="font-mono">{info.data?.version ?? "—"}</dd>
+              {buildVersion ? (
+                <>
+                  <dt className="text-muted-foreground">
+                    {strings.publish.targetVersion}
+                  </dt>
+                  <dd className="font-mono">v{buildVersion}</dd>
+                </>
+              ) : null}
+            </dl>
+
+            {buildIsAlreadyCompiled && buildVersion ? (
+              <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5">
+                <p className="text-[12px] leading-relaxed text-warning">
+                  {(compiledPendingPublish
+                    ? strings.publish.alreadyCompiledPending
+                    : strings.publish.alreadyCompiledPublished
+                  ).replace("{version}", buildVersion)}
+                </p>
+                {suggestedAfterBuild ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setVersion(suggestedAfterBuild);
+                      setPendingBuild({
+                        target: suggestedAfterBuild,
+                        publishAfter: buildPublishesAfter,
+                      });
+                    }}
+                  >
+                    {strings.publish.useSuggestedVersion.replace(
+                      "{version}",
+                      suggestedAfterBuild,
+                    )}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setPendingBuild(null)}
+            >
+              {strings.common.cancel}
+            </Button>
+            <Button
+              onClick={() => {
+                const target = buildTarget;
+                const publishAfter = buildPublishesAfter;
+                setPendingBuild(null);
+                if (publishAfter) {
+                  buildAndPublish.mutate(target);
+                } else {
+                  build.mutate(target);
+                }
+              }}
+              disabled={build.isPending || buildAndPublish.isPending}
+            >
+              {buildPublishesAfter
+                ? strings.publish.confirmBuildAndPublishAction
+                : strings.publish.confirmBuildAction}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={pendingPublish !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingPublish(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {pendingPublish
+                ? `${strings.publish.confirmPublishTitle} ${pendingPublish.tag}`
+                : strings.publish.confirmPublishTitle}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-2.5 text-[13px]">
+            <p className="leading-relaxed text-muted-foreground">
+              {strings.publish.confirmPublishBody.replace(
+                "{tag}",
+                pendingPublish?.tag ?? "",
+              )}
+            </p>
+
+            <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+              {strings.publish.confirmPublishCommit}
+            </p>
+
+            {pendingPublish?.files.length ? (
+              <ul className="max-h-64 space-y-1.5 overflow-auto rounded-lg border border-border/70 p-3">
+                {pendingPublish.files.map((file) => (
+                  <li
+                    key={file.name}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="min-w-0 truncate font-mono text-[11.5px]">
+                      {file.name}
+                    </span>
+                    <span className="shrink-0 text-[10.5px] text-muted-foreground">
+                      {file.generated
+                        ? strings.publish.generatedOnUpload
+                        : formatSize(file.size)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[12px] leading-relaxed text-warning">
+                {strings.publish.confirmPublishEmpty}
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setPendingPublish(null)}
+            >
+              {strings.common.cancel}
+            </Button>
+            <Button
+              onClick={() => {
+                const tag = pendingPublish?.tag;
+                setPendingPublish(null);
+                if (tag) publishRelease.mutate(tag);
+              }}
+              disabled={publishRelease.isPending}
+            >
+              {strings.publish.confirmPublishAction}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
