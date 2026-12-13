@@ -17,6 +17,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       ...actual.api,
       publishInfo: vi.fn(),
+      publishDevStatus: vi.fn(),
+      publishDevRun: vi.fn(),
+      publishDevStop: vi.fn(),
       publishBuild: vi.fn(),
       publishRelease: vi.fn(),
       publishReleasePreview: vi.fn(),
@@ -60,6 +63,17 @@ describe("PublishPanel", () => {
       source: null,
       url: null,
     });
+    vi.mocked(api.publishDevStatus).mockResolvedValue({
+      running: false,
+      pid: null,
+      logPath: null,
+    });
+    vi.mocked(api.publishDevRun).mockResolvedValue({
+      running: true,
+      pid: 4321,
+      logPath: "C:/demo/MlaGIT/dev.log",
+    });
+    vi.mocked(api.publishDevStop).mockResolvedValue(true);
     vi.mocked(api.publishSetSigning).mockResolvedValue(null);
     vi.mocked(api.publishClearSigning).mockResolvedValue(null);
     vi.mocked(api.publishReleasePreview).mockResolvedValue({
@@ -233,6 +247,41 @@ describe("PublishPanel", () => {
     expect(await screen.findByText("boom")).toBeInTheDocument();
     expect(api.publishReleasePreview).not.toHaveBeenCalled();
     expect(api.publishRelease).not.toHaveBeenCalled();
+  });
+
+  it("abre y detiene la app sin empaquetar", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "0.2.0",
+      kind: "tauri",
+      framework: "Tauri",
+      buildCommand: "npm run tauri build",
+      devCommand: "npm run tauri dev",
+      isWeb: false,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
+      webProviders: [],
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("button", { name: /^testear$/i }),
+    );
+    expect(api.publishDevRun).toHaveBeenCalledWith("p1");
+
+    expect(
+      await screen.findByRole("button", { name: /^detener$/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/PID 4321/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^detener$/i }));
+    expect(api.publishDevStop).toHaveBeenCalledWith("p1");
   });
 
   it("muestra la última versión y sugiere el siguiente parche/menor/mayor", async () => {    const user = userEvent.setup();

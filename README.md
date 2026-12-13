@@ -86,6 +86,13 @@ En la página principal (**Resumen**) de cada proyecto:
   Sin repositorio de GitHub vinculado solo aparecen **Compilar** (el
   combinado y el de publicar necesitan GitHub).
 
+**Testear** abre la app sin empaquetar: ejecuta el comando de desarrollo
+detectado (`npm run tauri dev`, `npm run dev`/`electron` en Electron,
+`flutter run`, `npx cap run android`, `npm run dev` en web…) en segundo plano,
+sin generar instalador, y muestra **Detener** mientras siga abierta. La salida
+del comando se guarda en `MlaGIT/dev.log` (enlace **Ver log**) para diagnosticar
+errores de arranque.
+
 En **Compilaciones guardadas** aparece el historial de carpetas archivadas
 `MlaGIT/<versión>/` (versión, fecha y artefactos), cada una con **Abrir
 carpeta** y **Publicar**: publica esa compilación antigua tal cual está

@@ -9,6 +9,7 @@ pub struct BuildInfo {
     pub kind: String,
     pub framework: String,
     pub build_command: Option<String>,
+    pub dev_command: Option<String>,
     pub is_web: bool,
     pub web_providers: Vec<ProviderId>,
     pub requires_signing: bool,
@@ -78,6 +79,14 @@ pub struct ReleaseFilePreview {
 pub struct ReleasePreview {
     pub tag: String,
     pub files: Vec<ReleaseFilePreview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DevStatus {
+    pub running: bool,
+    pub pid: Option<u32>,
+    pub log_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

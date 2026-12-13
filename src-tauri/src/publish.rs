@@ -111,6 +111,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
     let package_manager = package_manager(project_path);
     let framework = detect_framework(project_path, package.as_ref());
     let build_command = build_command(project_path, framework, package.as_ref(), package_manager);
+    let dev_command = dev_command(project_path, framework, package.as_ref(), package_manager);
 
     let web_providers: Vec<ProviderId> = links
         .iter()
@@ -156,6 +157,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         kind: framework.id.to_string(),
         framework: framework.label.to_string(),
         build_command,
+        dev_command,
         is_web,
         web_providers,
         requires_signing: tauri_requires_signing(project_path),
@@ -866,6 +868,45 @@ fn build_command(
                 .then(|| format!("{package_manager} run build"))
         }),
     }
+}
+
+/// Command that opens the project in development mode, without packaging an
+/// installer. Returned for the **Testear** button.
+fn dev_command(
+    _project_path: &Path,
+    framework: Framework,
+    package: Option<&PackageJson>,
+    package_manager: &str,
+) -> Option<String> {
+    let script = |names: &[&str]| {
+        package.and_then(|package| {
+            first_script(package, names).map(|script| format!("{package_manager} run {script}"))
+        })
+    };
+
+    match framework.id {
+        "tauri" => Some(
+            if package.is_some_and(|package| package.scripts.contains_key("tauri")) {
+                format!("{package_manager} run tauri dev")
+            } else {
+                "cargo tauri dev".to_string()
+            },
+        ),
+        "electron" => script(&["dev", "start"]).or_else(|| Some("npx electron .".to_string())),
+        "flutter" => Some("flutter run".to_string()),
+        "capacitor" => Some("npx cap run android".to_string()),
+        "expo" => script(&["start", "dev"]).or_else(|| Some("npx expo start".to_string())),
+        "react-native" => {
+            script(&["start", "dev"]).or_else(|| Some("npx react-native start".to_string()))
+        }
+        "rust" => Some("cargo run".to_string()),
+        _ => script(&["dev", "start"]).or_else(|| {
+            package
+                .filter(|package| package.scripts.contains_key("serve"))
+                .map(|_| format!("{package_manager} run serve"))
+        }),
+    }
+    .filter(|command| !command.trim().is_empty())
 }
 
 fn capacitor_build(
@@ -2298,6 +2339,64 @@ mod tests {
         let exclude =
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("MlaGIT/").count(), 1);
+    }
+
+    #[test]
+    fn detects_the_dev_command_for_each_framework() {
+        let tauri = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tauri.path().join("src-tauri")).unwrap();
+        std::fs::write(tauri.path().join("src-tauri/tauri.conf.json"), "{}").unwrap();
+        std::fs::write(
+            tauri.path().join("package.json"),
+            package_with("", "", r#""tauri":"tauri""#),
+        )
+        .unwrap();
+        assert_eq!(
+            detect(tauri.path(), &[]).dev_command.as_deref(),
+            Some("npm run tauri dev")
+        );
+
+        let electron = tempfile::tempdir().unwrap();
+        std::fs::write(
+            electron.path().join("package.json"),
+            package_with(
+                r#""electron":"1""#,
+                "",
+                r#""dev":"electron . --dev","start":"electron .""#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            detect(electron.path(), &[]).dev_command.as_deref(),
+            Some("npm run dev")
+        );
+
+        let web = tempfile::tempdir().unwrap();
+        std::fs::write(
+            web.path().join("package.json"),
+            package_with(
+                r#""vite":"1""#,
+                "",
+                r#""dev":"vite","build":"vite build""#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            detect(web.path(), &[]).dev_command.as_deref(),
+            Some("npm run dev")
+        );
+
+        let flutter = tempfile::tempdir().unwrap();
+        std::fs::write(
+            flutter.path().join("pubspec.yaml"),
+            "name: demo\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(flutter.path().join("android")).unwrap();
+        assert_eq!(
+            detect(flutter.path(), &[]).dev_command.as_deref(),
+            Some("flutter run")
+        );
     }
 
     #[test]

@@ -7,6 +7,12 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 export const commands = {
 	appVersion: (options?: InvokeOptions) => __TAURI_INVOKE<string>("app_version", undefined, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize[]>("projects_list", undefined, options),
+	/**
+	 *  Opens a folder that lives inside the registered project. The plugin's
+	 *  `open_path` command is scope-bound, so the check happens here instead:
+	 *  only canonical paths under the project root may be opened.
+	 */
+	openProjectPath: (projectId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_project_path", { projectId, path }, options),
 	projectsAddLocal: (path: string, init: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ProjectAdded_Serialize>("projects_add_local", { path, init }, options),
 	projectsClone: (repoFullName: string, dest: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectAdded_Serialize>("projects_clone", { repoFullName, dest }, options),
 	projectsDetections: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detection_Serialize[]>("projects_detections", { projectId }, options),
@@ -57,6 +63,9 @@ export const commands = {
 	providersDetect: (options?: InvokeOptions) => __TAURI_INVOKE<DetectedCredential[]>("providers_detect", undefined, options),
 	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
 	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
+	publishDevStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_status", { projectId }, options),
+	publishDevRun: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_run", { projectId }, options),
+	publishDevStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("publish_dev_stop", { projectId }, options),
 	publishBuild: (projectId: string, version: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version }, options),
 	publishReleasePreview: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePreview_Serialize>("publish_release_preview", { projectId, version }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
@@ -116,6 +125,7 @@ export type BuildInfo_Deserialize = {
 	kind: string,
 	framework: string,
 	buildCommand?: string | null,
+	devCommand?: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
@@ -132,6 +142,7 @@ export type BuildInfo_Serialize = {
 	kind: string,
 	framework: string,
 	buildCommand: string | null,
+	devCommand: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
@@ -318,6 +329,20 @@ export type Detection_Serialize = {
 	externalId: string | null,
 	externalLabel: string | null,
 	confidence: Confidence,
+};
+
+export type DevStatus = DevStatus_Serialize | DevStatus_Deserialize;
+
+export type DevStatus_Deserialize = {
+	running: boolean,
+	pid?: number | null,
+	logPath?: string | null,
+};
+
+export type DevStatus_Serialize = {
+	running: boolean,
+	pid: number | null,
+	logPath: string | null,
 };
 
 export type DeviceCode = {

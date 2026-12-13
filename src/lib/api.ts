@@ -14,6 +14,7 @@ import type {
   Detection,
   DeviceCode,
   DevicePoll,
+  DevStatus,
   FileDiff,
   GeneratedSigning,
   GithubConnection,
@@ -30,6 +31,7 @@ import type {
   PullRequestSummary,
   RateLimit,
   ReleaseInfo,
+  ReleasePreview,
   UpdateSimulation,
   WorkflowRun,
   WorktreeStatus,
@@ -79,6 +81,8 @@ export const api = {
     commands.projectsRemove(projectId),
   touchProject: (projectId: string): Promise<null> =>
     commands.projectsTouch(projectId),
+  openProjectPath: (projectId: string, path: string): Promise<null> =>
+    commands.openProjectPath(projectId, path),
   githubConnection: (): Promise<GithubConnection | null> =>
     commands.githubConnection(),
   connectGithub: (token: string): Promise<GithubConnection> =>
@@ -204,6 +208,12 @@ export const api = {
 
   publishInfo: (projectId: string): Promise<BuildInfo> =>
     commands.publishInfo(projectId),
+  publishDevStatus: (projectId: string): Promise<DevStatus> =>
+    commands.publishDevStatus(projectId),
+  publishDevRun: (projectId: string): Promise<DevStatus> =>
+    commands.publishDevRun(projectId),
+  publishDevStop: (projectId: string): Promise<boolean> =>
+    commands.publishDevStop(projectId),
   publishBuild: (projectId: string, version?: string): Promise<BuildResult> =>
     commands.publishBuild(projectId, version ?? null),
   publishRelease: (
@@ -211,6 +221,11 @@ export const api = {
     version: string,
   ): Promise<PublishedRelease> =>
     commands.publishRelease(projectId, version),
+  publishReleasePreview: (
+    projectId: string,
+    version: string,
+  ): Promise<ReleasePreview> =>
+    commands.publishReleasePreview(projectId, version),
   publishLastVersion: (projectId: string): Promise<LastVersion> =>
     commands.publishLastVersion(projectId),
   publishSimulateUpdate: (projectId: string): Promise<UpdateSimulation> =>

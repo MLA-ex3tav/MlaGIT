@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::{blocking, project_dto, AppState};
-use crate::domain::error::AppResult;
+use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::project::Project;
 use crate::providers::Detection;
 
@@ -97,4 +97,33 @@ pub async fn projects_touch(
     blocking(move || service.touch(&project_id)).await?;
     let _ = app.emit("project://touched", &id);
     Ok(())
+}
+
+/// Opens a folder that lives inside the registered project. The plugin's
+/// `open_path` command is scope-bound, so the check happens here instead:
+/// only canonical paths under the project root may be opened.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_project_path(
+    state: State<'_, AppState>,
+    project_id: String,
+    path: String,
+) -> AppResult<()> {
+    let project = state.git_service().project(&project_id)?;
+    let root = crate::git::canonical_project_path(Path::new(&project.path))?;
+    let target = crate::git::canonical_project_path(Path::new(&path))?;
+    if !target.starts_with(&root) {
+        return Err(AppError::new(
+            ErrorCode::Config,
+            "la ruta está fuera del proyecto",
+        ));
+    }
+
+    blocking(move || {
+        tauri_plugin_opener::open_path(&target, None::<&str>).map_err(|error| {
+            AppError::new(ErrorCode::Io, "no se pudo abrir la carpeta")
+                .with_details(error.to_string())
+        })
+    })
+    .await
 }

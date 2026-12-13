@@ -12,6 +12,8 @@ export const strings = {
     add: "Añadir proyecto",
     settings: "Ajustes",
     empty: "Sin proyectos",
+    search: "Buscar proyecto",
+    noMatches: "No hay proyectos que coincidan.",
   },
   empty: {
     title: "Tu código, en un solo lugar.",
@@ -44,8 +46,7 @@ export const strings = {
     noProviders: "Sin proveedores detectados.",
     pending: "Pendiente de vincular",
     remove: "Quitar de MlaGIT",
-    removeConfirm:
-      "¿Quitar este proyecto de MlaGIT? No se borrará ningún archivo del disco.",
+    removeConfirm: "{name} saldrá de tu lista de proyectos. Sus archivos seguirán en tu disco.",
     noRemote: "Sin remoto configurado",
   },
   settings: {
@@ -108,13 +109,13 @@ export const strings = {
     branchDeleted: "Branch borrada.",
   },
   tabs: {
-    overview: "Resumen",
+    overview: "Publicación",
     code: "Código",
     changes: "Cambios",
     history: "Historial",
-    branches: "Branches",
+    branches: "Ramas",
     github: "GitHub",
-    deploys: "Deploys",
+    deploys: "Despliegues",
   },
   changes: {
     staged: "Preparados",
@@ -251,6 +252,13 @@ export const strings = {
       "Se compilará la versión actual del proyecto. ¿Continuar?",
     confirmBuildAction: "Compilar ahora",
     buildAndPublish: "Compilar y publicar",
+    testApp: "Testear",
+    testStarting: "Abriendo…",
+    stopTest: "Detener",
+    devRunning: "App abierta en modo desarrollo",
+    devStarted: "App abierta en modo desarrollo.",
+    devStopped: "App de desarrollo detenida.",
+    viewLog: "Ver log",
     confirmBuildAndPublishTitle: "Compilar y publicar v{version}",
     confirmBuildAndPublishBody:
       "Se actualizará la versión del proyecto a v{version}, se compilará y se preparará la publicación en GitHub con esos artefactos. ¿Continuar?",
@@ -301,6 +309,7 @@ export const strings = {
     lastPublished: "Última publicada",
     lastCompiled: "Última compilada",
     compiledHistory: "Compilaciones guardadas",
+    compiledHistoryEmpty: "Las versiones que compiles aparecerán aquí.",
     compiledHistoryHint:
       "Publica de nuevo cualquier compilación anterior sin recompilarla.",
     publishShort: "Publicar",

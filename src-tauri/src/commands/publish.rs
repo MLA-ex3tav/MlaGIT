@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{LazyLock, Mutex};
 
 use tauri::{AppHandle, Emitter, State};
 
@@ -8,10 +11,51 @@ use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
-    BuildInfo, BuildResult, GeneratedSigning, LastVersion, ReleaseAsset, ReleaseFilePreview,
-    ReleasePreview, UpdateSimulation,
+    BuildInfo, BuildResult, DevStatus, GeneratedSigning, LastVersion, ReleaseAsset,
+    ReleaseFilePreview, ReleasePreview, UpdateSimulation,
 };
 use crate::publish;
+
+struct DevProcess {
+    child: Child,
+    log_path: std::path::PathBuf,
+}
+
+/// One development process per project, so **Testear** can be stopped without
+/// killing unrelated node/electron processes.
+static DEV_RUNS: LazyLock<Mutex<HashMap<String, DevProcess>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn dev_lock() -> AppResult<std::sync::MutexGuard<'static, HashMap<String, DevProcess>>> {
+    DEV_RUNS
+        .lock()
+        .map_err(|_| AppError::new(ErrorCode::Internal, "estado de test bloqueado"))
+}
+
+fn current_dev_status(project_id: &str, runs: &mut HashMap<String, DevProcess>) -> DevStatus {
+    let Some(process) = runs.get_mut(project_id) else {
+        return DevStatus {
+            running: false,
+            pid: None,
+            log_path: None,
+        };
+    };
+
+    if matches!(process.child.try_wait(), Ok(None)) {
+        DevStatus {
+            running: true,
+            pid: Some(process.child.id()),
+            log_path: Some(process.log_path.to_string_lossy().into_owned()),
+        }
+    } else {
+        runs.remove(project_id);
+        DevStatus {
+            running: false,
+            pid: None,
+            log_path: None,
+        }
+    }
+}
 
 fn build_info(state: &AppState, project_id: &str) -> AppResult<(String, BuildInfo)> {
     let project = state.git_service().project(project_id)?;
@@ -112,6 +156,105 @@ pub async fn publish_simulate_update(
         installed.as_deref(),
     )
     .await)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn publish_dev_status(project_id: String) -> AppResult<DevStatus> {
+    let mut runs = dev_lock()?;
+    Ok(current_dev_status(&project_id, &mut runs))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn publish_dev_run(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<DevStatus> {
+    let (path, info) = build_info(&state, &project_id)?;
+    let command = info.dev_command.clone().ok_or_else(|| {
+        AppError::new(
+            ErrorCode::Config,
+            "no se detectó un comando para abrir la app en desarrollo",
+        )
+    })?;
+
+    let mut runs = dev_lock()?;
+    let existing = current_dev_status(&project_id, &mut runs);
+    if existing.running {
+        return Ok(existing);
+    }
+
+    let project_path = std::path::PathBuf::from(&path);
+    let log_dir = project_path.join("MlaGIT");
+    std::fs::create_dir_all(&log_dir)?;
+    let log_path = log_dir.join("dev.log");
+    let log = std::fs::File::create(&log_path)?;
+    let log_err = log.try_clone()?;
+
+    let mut process = if cfg!(windows) {
+        let mut process = Command::new("cmd");
+        process.args(["/C", &command]);
+        process
+    } else {
+        let mut process = Command::new("sh");
+        process.args(["-c", &command]);
+        process
+    };
+    process
+        .current_dir(&project_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(log_err));
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: the dev server runs in
+        // the background and the app window opens on its own.
+        process.creation_flags(0x0800_0000 | 0x0000_0200);
+    }
+
+    let child = process.spawn().map_err(|error| {
+        AppError::new(ErrorCode::Io, "no se pudo abrir la app en desarrollo")
+            .with_details(error.to_string())
+    })?;
+    let pid = child.id();
+    runs.insert(
+        project_id,
+        DevProcess {
+            child,
+            log_path: log_path.clone(),
+        },
+    );
+
+    Ok(DevStatus {
+        running: true,
+        pid: Some(pid),
+        log_path: Some(log_path.to_string_lossy().into_owned()),
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn publish_dev_stop(project_id: String) -> AppResult<bool> {
+    let mut runs = dev_lock()?;
+    let Some(mut process) = runs.remove(&project_id) else {
+        return Ok(false);
+    };
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Kills the npm/cmd tree (and the app it launched), not just the shell.
+        let _ = Command::new("taskkill")
+            .args(["/PID", &process.child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    let _ = process.child.kill();
+    let _ = process.child.wait();
+    Ok(true)
 }
 
 #[tauri::command]

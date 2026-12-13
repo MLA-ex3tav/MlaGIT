@@ -11,3 +11,12 @@ export function notifyErrorOnce(message: string, key = message) {
   recent.set(key, now);
   toast.error(message, { id: `error-${key}` });
 }
+
+/** Surfaces opener failures (open path/url) instead of swallowing them. */
+export function notifyOpenError(error: unknown) {
+  const message =
+    typeof error === "string" && error.trim()
+      ? error
+      : "No se pudo abrir la carpeta o el enlace.";
+  toast.error(message);
+}

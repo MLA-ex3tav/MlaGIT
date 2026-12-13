@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { RefreshCwIcon } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  CircleCheckIcon,
+  CloudUploadIcon,
+  FolderArchiveIcon,
+  HammerIcon,
+  PackageIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  SquareIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,10 +25,11 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ProviderIcon } from "@/components/brand-icon";
+import { GithubLogo, ProviderIcon } from "@/components/brand-icon";
 import { ErrorState, LoadingState } from "@/components/state";
 import { TaskProgress } from "@/components/task-progress";
 import { api, toAppError } from "@/lib/api";
+import { notifyOpenError } from "@/lib/notify";
 import type {
   BuildResult,
   Project,
@@ -35,7 +44,7 @@ import { strings } from "@/lib/strings";
 import { bumpVersion, cleanVersion, isVersionNewer } from "@/lib/version";
 import { cn } from "@/lib/utils";
 
-import { useLastVersion, usePublishInfo } from "./hooks";
+import { useDevStatus, useLastVersion, usePublishInfo } from "./hooks";
 
 function InlineLink({
   children,
@@ -95,6 +104,7 @@ export function PublishPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const info = usePublishInfo(project.id);
   const last = useLastVersion(project.id);
+  const dev = useDevStatus(project.id);
   const initialized = useRef(false);
 
   const [version, setVersion] = useState("");
@@ -107,7 +117,6 @@ export function PublishPanel({ project }: { project: Project }) {
   const [simulation, setSimulation] = useState<UpdateSimulation | null>(null);
   const [lastBuiltVersion, setLastBuiltVersion] = useState<string | null>(null);
   const [publishedTag, setPublishedTag] = useState<string | null>(null);
-  const [footerEl, setFooterEl] = useState<HTMLElement | null>(null);
   const [pendingBuild, setPendingBuild] = useState<{
     target: string;
     publishAfter: boolean;
@@ -115,13 +124,6 @@ export function PublishPanel({ project }: { project: Project }) {
   const [pendingPublish, setPendingPublish] = useState<ReleasePreview | null>(
     null,
   );
-
-  useEffect(() => {
-    setFooterEl(
-      document.getElementById(`publish-actions-${project.id}`),
-    );
-    return () => setFooterEl(null);
-  }, [project.id]);
 
   useEffect(() => {
     if (initialized.current || !info.isFetched || !last.isFetched) return;
@@ -222,6 +224,30 @@ export function PublishPanel({ project }: { project: Project }) {
       } else if (previewError) {
         toast.error(previewError);
       }
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  const devStart = useMutation({
+    mutationFn: () => api.publishDevRun(project.id),
+    meta: { silent: true },
+    onSuccess: (status) => {
+      queryClient.setQueryData(["publish", project.id, "dev"], status);
+      toast.success(strings.publish.devStarted);
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  const devStop = useMutation({
+    mutationFn: () => api.publishDevStop(project.id),
+    meta: { silent: true },
+    onSuccess: () => {
+      queryClient.setQueryData(["publish", project.id, "dev"], {
+        running: false,
+        pid: null,
+        logPath: null,
+      });
+      toast.success(strings.publish.devStopped);
     },
     onError: (error) => toast.error(toAppError(error).message),
   });
@@ -376,7 +402,11 @@ export function PublishPanel({ project }: { project: Project }) {
   const suggestionBase = compiledPendingPublish
     ? compiledVersion
     : publishedVersion;
-  const publishedUrl = release?.release.url ?? last.data?.url ?? null;
+  const publishedUrl =
+    release && cleanVersion(release.release.tag) === cleanVersion(publishedVersion)
+      ? release.release.url
+      : (last.data?.url ?? null);
+  const compiledDir = compiledIsInfo ? info.data?.lastCompiledDir : null;
   const tagPrefix = (last.data?.version ?? publishedTag ?? "").startsWith("v")
     ? "v"
     : "";
@@ -408,80 +438,118 @@ export function PublishPanel({ project }: { project: Project }) {
   const canBuild = Boolean(info.data?.buildCommand);
   const signingRequired = Boolean(info.data?.requiresSigning);
 
-  const actionBar = !isWeb ? (
-    <div className="rounded-t-2xl border border-b-0 border-border/70 bg-card/95 px-7 py-3 shadow-[0_-10px_30px_rgba(0,0,0,0.12)] backdrop-blur">
-      <div className="mx-auto max-w-5xl">
-        {build.isPending ? (
-          <TaskProgress
-            label={`${strings.publish.compiling}${buildLabel}`}
-            detail={info.data?.buildCommand}
-            className="mb-2 bg-background/50"
-          />
-        ) : null}
+  const actions = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="lg"
+          variant={hasGithub ? "outline" : "default"}
+          onClick={() =>
+            setPendingBuild({ target: version.trim(), publishAfter: false })
+          }
+          disabled={busy || !canBuild}
+        >
+          <HammerIcon aria-hidden="true" />
+          {`${strings.publish.build}${versionLabel}`}
+        </Button>
 
-        {buildAndPublish.isPending ? (
-          <TaskProgress
-            label={`${strings.publish.buildAndPublish}${combinedLabel}…`}
-            detail={info.data?.buildCommand}
-            className="mb-2 bg-background/50"
-          />
-        ) : null}
-
-        {publishRelease.isPending ? (
-          <TaskProgress
-            label={`${strings.publish.publishing} ${publishingTag}`}
-            className="mb-2 bg-background/50"
-          />
-        ) : null}
-
-        <div className="flex flex-col gap-2 sm:flex-row">
+        {hasGithub ? (
           <Button
             size="lg"
-            variant={hasGithub ? "outline" : "default"}
-            className="h-11 flex-1 rounded-xl text-[13.5px]"
             onClick={() =>
-              setPendingBuild({ target: version.trim(), publishAfter: false })
+              setPendingBuild({ target: version.trim(), publishAfter: true })
             }
             disabled={busy || !canBuild}
           >
-            {build.isPending
-              ? `${strings.publish.compiling}${buildLabel}…`
-              : `${strings.publish.build}${versionLabel}`}
+            <CloudUploadIcon aria-hidden="true" />
+            {`${strings.publish.buildAndPublish}${versionLabel}`}
           </Button>
+        ) : null}
 
-          {hasGithub ? (
+        {info.data?.devCommand ? (
+          dev.data?.running ? (
             <Button
               size="lg"
-              className="h-11 flex-1 rounded-xl text-[13.5px]"
-              onClick={() =>
-                setPendingBuild({ target: version.trim(), publishAfter: true })
-              }
-              disabled={busy || !canBuild}
+              variant="outline"
+              onClick={() => devStop.mutate()}
+              disabled={devStop.isPending}
             >
-              {buildAndPublish.isPending
-                ? `${strings.publish.compiling}${combinedLabel}…`
-                : `${strings.publish.buildAndPublish}${versionLabel}`}
+              <SquareIcon aria-hidden="true" />
+              {strings.publish.stopTest}
             </Button>
-          ) : null}
-
-          {canPublish ? (
-            <div className="action-reveal w-full overflow-hidden sm:flex-1">
-              <Button
-                size="lg"
-                className="h-11 w-full rounded-xl text-[13.5px]"
-                onClick={() => previewRelease.mutate(publishTag)}
-                disabled={busy}
-              >
-                {previewRelease.isPending
-                  ? strings.publish.preparingFiles
-                  : `${strings.publish.release} ${publishTag}`}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+          ) : (
+            <Button
+              size="lg"
+              variant="outline"
+              className="ml-auto"
+              title={info.data.devCommand}
+              onClick={() => devStart.mutate()}
+              disabled={devStart.isPending}
+            >
+              <PlayIcon aria-hidden="true" />
+              {devStart.isPending
+                ? strings.publish.testStarting
+                : strings.publish.testApp}
+            </Button>
+          )
+        ) : null}
       </div>
+
+      {dev.data?.running ? (
+        <p className="animate-enter flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">
+            {strings.publish.devRunning}
+          </span>
+          {dev.data.pid ? <span>· PID {dev.data.pid}</span> : null}
+          {dev.data.logPath ? (
+            <span>
+              ·{" "}
+              <InlineLink
+                onClick={() =>
+                  void api
+                    .openProjectPath(project.id, dev.data.logPath as string)
+                    .catch(notifyOpenError)
+                }
+              >
+                {strings.publish.viewLog}
+              </InlineLink>
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+
+      {canPublish ? (
+        <div className="animate-enter flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/30 bg-success/8 px-3 py-2.5">
+          <p className="flex items-center gap-2 text-xs font-medium">
+            <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
+            v{cleanVersion(compiledVersion)} lista para publicar
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => previewRelease.mutate(publishTag)}
+            disabled={busy}
+          >
+            <GithubLogo />
+            {`${strings.publish.release} ${publishTag}`}
+          </Button>
+        </div>
+      ) : null}
+
+      {build.isPending || buildAndPublish.isPending ? (
+        <TaskProgress
+          label={`${strings.publish.compiling}${build.isPending ? buildLabel : combinedLabel}…`}
+          detail={info.data?.buildCommand}
+        />
+      ) : null}
+      {previewRelease.isPending ? (
+        <TaskProgress label={strings.publish.preparingFiles} />
+      ) : null}
+      {publishRelease.isPending ? (
+        <TaskProgress label={`${strings.publish.publishing} ${publishingTag}`} />
+      ) : null}
     </div>
-  ) : null;
+  );
 
   if (info.isLoading) {
     return (
@@ -502,60 +570,68 @@ export function PublishPanel({ project }: { project: Project }) {
   return (
     <section className="border-b border-border/70 pb-6">
       <div>
-        <h2 className="font-heading text-[28px] leading-none">
+        <h2 className="font-heading text-[30px] leading-none">
           {isWeb ? strings.publish.deployTitle : strings.publish.title}
         </h2>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-border/60 pb-3 text-[11.5px] text-muted-foreground">
-        <p className="flex items-center gap-1.5">
-          <span>{strings.publish.lastPublished}</span>
-          <span className="font-mono tabular-nums text-foreground">
-            {last.isFetching && !publishedVersion
-              ? "…"
-              : (publishedVersion ?? "—")}
-          </span>
-          {publishedUrl ? (
-            <InlineLink onClick={() => void openUrl(publishedUrl)}>
-              {strings.publish.view}
-            </InlineLink>
-          ) : null}
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            className="text-muted-foreground hover:text-foreground"
-            onClick={() => void last.refetch()}
-            disabled={last.isFetching}
-            aria-label="Actualizar versión publicada"
-            title="Actualizar versión publicada"
-          >
-            <RefreshCwIcon className={last.isFetching ? "animate-spin" : undefined} />
-          </Button>
-        </p>
+      <dl className={cn("mt-4 grid overflow-hidden rounded-xl border border-border bg-card", !isWeb && "sm:grid-cols-2")}>
+        <div className="px-4 py-3">
+          <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <CloudUploadIcon aria-hidden="true" className="size-3.5" />
+            {strings.publish.lastPublished}
+          </dt>
+          <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-mono text-lg font-medium tabular-nums">
+              {last.isFetching && !publishedVersion ? "…" : (publishedVersion ?? "—")}
+            </span>
+            {publishedUrl ? (
+              <span className="text-xs">
+                <InlineLink onClick={() => void openUrl(publishedUrl)}>
+                  {strings.publish.view}
+                </InlineLink>
+              </span>
+            ) : null}
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="ml-auto text-muted-foreground hover:text-foreground"
+              onClick={() => void last.refetch()}
+              disabled={last.isFetching}
+              aria-label="Actualizar versi?n publicada"
+              title="Actualizar versi?n publicada"
+            >
+              <RefreshCwIcon className={last.isFetching ? "animate-spin" : undefined} />
+            </Button>
+          </dd>
+        </div>
 
         {!isWeb ? (
-          <p className="flex items-center gap-1.5">
-            <span>{strings.publish.lastCompiled}</span>
-            <span className="font-mono tabular-nums text-foreground">
-              {compiledVersion ?? "—"}
-            </span>
-            {compiledIsInfo && info.data?.lastCompiledAt ? (
-              <span>· {formatDateTime(info.data.lastCompiledAt)}</span>
-            ) : null}
-            {compiledIsInfo && info.data?.lastCompiledDir ? (
-              <InlineLink
-                onClick={() =>
-                  void openPath(
-                    info.data?.lastCompiledDir as string,
-                  ).catch(() => undefined)
-                }
-              >
-                {strings.publish.openFolder}
-              </InlineLink>
-            ) : null}
-          </p>
+          <div className="border-t border-border px-4 py-3 sm:border-l sm:border-t-0">
+            <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <PackageIcon aria-hidden="true" className="size-3.5" />
+              {strings.publish.lastCompiled}
+            </dt>
+            <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-mono text-lg font-medium tabular-nums">
+                {compiledVersion ?? "—"}
+              </span>
+              {compiledIsInfo && info.data?.lastCompiledAt ? (
+                <span className="text-xs text-muted-foreground">
+                  {formatDateTime(info.data.lastCompiledAt)}
+                </span>
+              ) : null}
+              {compiledDir ? (
+                <span className="text-xs">
+                  <InlineLink onClick={() => void api.openProjectPath(project.id, compiledDir).catch(notifyOpenError)}>
+                    {strings.publish.openFolder}
+                  </InlineLink>
+                </span>
+              ) : null}
+            </dd>
+          </div>
         ) : null}
-      </div>
+      </dl>
 
       {isWeb ? (
         <div className="mt-4 space-y-3">
@@ -606,67 +682,210 @@ export function PublishPanel({ project }: { project: Project }) {
         </div>
       ) : (
         <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-end gap-2.5">
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="publish-version"
-                className="text-[11px] text-muted-foreground"
+          <section
+            className="space-y-3.5 rounded-xl border border-border bg-card p-4"
+            aria-label={strings.publish.version}
+          >
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="publish-version" className="text-xs font-medium">
+                  {strings.publish.version}
+                </Label>
+                <Input
+                  id="publish-version"
+                  className="h-10 w-32 bg-background/55 font-mono text-base tabular-nums"
+                  value={version}
+                  placeholder="1.0.0"
+                  onChange={(event) => setVersion(event.target.value)}
+                />
+              </div>
+              {suggestionBase ? (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-muted-foreground">
+                    {strings.publish.suggest}
+                  </span>
+                  {(["patch", "minor", "major"] as const).map((kind) => {
+                    const suggested = bumpVersion(suggestionBase, kind);
+                    if (!suggested) return null;
+                    const label =
+                      kind === "patch"
+                        ? strings.publish.patch
+                        : kind === "minor"
+                          ? strings.publish.minor
+                          : strings.publish.major;
+                    return (
+                      <Button
+                        key={kind}
+                        size="xs"
+                        variant="outline"
+                        onClick={() => setVersion(suggested)}
+                      >
+                        {label} {suggested}
+                      </Button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            {info.data?.version &&
+            version.trim() &&
+            info.data.version !== version.trim().replace(/^v/i, "") ? (
+              <p className="text-[11.5px] leading-relaxed text-warning">
+                {strings.publish.versionMismatch
+                  .replace("{project}", info.data.version)
+                  .replace("{publish}", version.trim())}
+              </p>
+            ) : null}
+
+            {!canBuild ? (
+              <p className="text-[11.5px] leading-relaxed text-destructive">
+                {strings.publish.noCommand}
+              </p>
+            ) : null}
+
+            {actions}
+          </section>
+
+          {buildResult ? (
+            <div
+              role={buildResult.success ? "status" : "alert"}
+              className="animate-enter space-y-1.5 rounded-lg border border-border bg-card p-3"
+            >
+              <p
+                className={cn(
+                  "text-[13px] font-medium",
+                  buildResult.success ? "text-success" : "text-destructive",
+                )}
               >
-                {strings.publish.version}
-              </Label>
-              <Input
-                id="publish-version"
-                className="h-10 w-36 font-mono text-[15px] tabular-nums"
-                value={version}
-                placeholder="1.0.0"
-                onChange={(event) => setVersion(event.target.value)}
-              />
-            </div>
-          </div>
-
-          {suggestionBase ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-muted-foreground">
-                {strings.publish.suggest}
-              </span>
-              {(["patch", "minor", "major"] as const).map((kind) => {
-                const suggested = bumpVersion(suggestionBase, kind);
-                if (!suggested) return null;
-                const label =
-                  kind === "patch"
-                    ? strings.publish.patch
-                    : kind === "minor"
-                      ? strings.publish.minor
-                      : strings.publish.major;
-                return (
-                  <Button
-                    key={kind}
-                    size="xs"
-                    variant="outline"
-                    onClick={() => setVersion(suggested)}
+                {buildResult.success
+                  ? strings.publish.buildOk
+                  : strings.publish.buildFailed}{" "}
+                · {(buildResult.durationMs / 1000).toFixed(1)}s · exit{" "}
+                {buildResult.exitCode ?? "?"}
+              </p>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border/70 bg-muted/30 p-2.5 font-mono text-[11.5px] leading-relaxed">
+                {buildResult.output || "—"}
+              </pre>
+              {buildResult.artifacts.length > 0 ? (
+                <p className="text-[11.5px] text-muted-foreground">
+                  {strings.publish.artifacts}:{" "}
+                  {buildResult.artifacts.map(fileName).join(", ")}
+                </p>
+              ) : null}
+              {buildResult.artifactsDir ? (
+                <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
+                  <span>{strings.publish.savedTo}</span>
+                  <span className="min-w-0 truncate font-mono">
+                    {buildResult.artifactsDir}
+                  </span>
+                  <InlineLink
+                    onClick={() =>
+                      void api.openProjectPath(
+                        project.id,
+                        buildResult.artifactsDir as string,
+                      ).catch(notifyOpenError)
+                    }
                   >
-                    {label} {suggested}
-                  </Button>
-                );
-              })}
+                    {strings.publish.openFolder}
+                  </InlineLink>
+                </p>
+              ) : null}
             </div>
           ) : null}
 
-          {info.data?.version &&
-          version.trim() &&
-          info.data.version !== version.trim().replace(/^v/i, "") ? (
-            <p className="text-[11.5px] leading-relaxed text-warning">
-              {strings.publish.versionMismatch
-                .replace("{project}", info.data.version)
-                .replace("{publish}", version.trim())}
-            </p>
+          {release ? (
+            <div role="status" className="animate-enter space-y-1 rounded-lg border border-border bg-card p-3 text-[13px]">
+              <p>
+                {strings.publish.released} ·{" "}
+                <InlineLink
+                  onClick={() => void openUrl(release.release.url)}
+                >
+                  {release.release.tag}
+                </InlineLink>
+              </p>
+              {release.uploaded.length > 0 ? (
+                <p className="text-[11.5px] text-muted-foreground">
+                  {strings.publish.uploaded}: {release.uploaded.join(", ")}
+                </p>
+              ) : null}
+              {release.errors.length > 0 ? (
+                <p className="text-[11.5px] text-destructive">
+                  {release.errors.join(" · ")}
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
-          {!canBuild ? (
-            <p className="text-[11.5px] leading-relaxed text-destructive">
-              {strings.publish.noCommand}
-            </p>
-          ) : null}
+          <Disclosure
+            title={strings.publish.compiledHistory}
+            icon={FolderArchiveIcon}
+            summary={`${info.data?.compiledVersions.length ?? 0}`}
+            className="bg-card"
+          >
+            {info.data?.compiledVersions.length ? (
+              <div className="space-y-2">
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {strings.publish.compiledHistoryHint}
+                </p>
+                <ul className="divide-y divide-border/60 rounded-lg border border-border/70">
+                  {info.data.compiledVersions.map((build) => {
+                    const clean = cleanVersion(build.version) ?? build.version;
+                    const tag = `${tagPrefix}${clean}`;
+                    return (
+                      <li
+                        key={build.dir}
+                        className="flex flex-wrap items-center gap-2.5 px-3 py-2.5"
+                      >
+                        <div className="min-w-32 flex-1">
+                          <p className="font-mono text-[12.5px] tabular-nums">
+                            v{clean}
+                            {build.builtAt ? (
+                              <span className="ml-2 font-sans text-[11px] text-muted-foreground">
+                                {formatDateTime(build.builtAt)}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p
+                            className="truncate text-[11px] text-muted-foreground"
+                            title={build.artifacts.join(", ")}
+                          >
+                            {build.artifacts.join(", ") || "—"}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void api.openProjectPath(project.id, build.dir).catch(notifyOpenError)
+                          }
+                        >
+                          {strings.publish.openFolder}
+                        </Button>
+                        {hasGithub ? (
+                          <Button
+                            size="sm"
+                            aria-label={`${strings.publish.publishShort} v${clean}`}
+                            onClick={() => previewRelease.mutate(tag)}
+                            disabled={busy}
+                          >
+                            {previewRelease.isPending &&
+                            previewRelease.variables === tag
+                              ? strings.publish.preparingFiles
+                              : strings.publish.publishShort}
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {strings.publish.compiledHistoryEmpty}
+              </p>
+            )}
+          </Disclosure>
 
           {signingRequired ? (
             <Disclosure
@@ -794,70 +1013,6 @@ export function PublishPanel({ project }: { project: Project }) {
             </Disclosure>
           ) : null}
 
-          {info.data && info.data.compiledVersions.length > 0 ? (
-            <Disclosure
-              title={strings.publish.compiledHistory}
-              summary={`${info.data.compiledVersions.length}`}
-            >
-              <div className="space-y-2">
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  {strings.publish.compiledHistoryHint}
-                </p>
-                <ul className="divide-y divide-border/60 rounded-lg border border-border/70">
-                  {info.data.compiledVersions.map((build) => {
-                    const clean = cleanVersion(build.version) ?? build.version;
-                    const tag = `${tagPrefix}${clean}`;
-                    return (
-                      <li
-                        key={build.dir}
-                        className="flex items-center gap-3 px-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="font-mono text-[12.5px] tabular-nums">
-                            v{clean}
-                            {build.builtAt ? (
-                              <span className="ml-2 font-sans text-[11px] text-muted-foreground">
-                                {formatDateTime(build.builtAt)}
-                              </span>
-                            ) : null}
-                          </p>
-                          <p
-                            className="truncate text-[11px] text-muted-foreground"
-                            title={build.artifacts.join(", ")}
-                          >
-                            {build.artifacts.join(", ") || "—"}
-                          </p>
-                        </div>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            void openPath(build.dir).catch(() => undefined)
-                          }
-                        >
-                          {strings.publish.openFolder}
-                        </Button>
-                        {hasGithub ? (
-                          <Button
-                            size="xs"
-                            aria-label={`${strings.publish.publishShort} v${clean}`}
-                            onClick={() => previewRelease.mutate(tag)}
-                            disabled={busy}
-                          >
-                            {previewRelease.isPending &&
-                            previewRelease.variables === tag
-                              ? strings.publish.preparingFiles
-                              : strings.publish.publishShort}
-                          </Button>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </Disclosure>
-          ) : null}
-
           <Disclosure title={strings.publish.details}>
             <div className="space-y-2.5">
               <div>
@@ -898,78 +1053,6 @@ export function PublishPanel({ project }: { project: Project }) {
               ) : null}
             </div>
           </Disclosure>
-
-          {actionBar
-            ? footerEl
-              ? createPortal(actionBar, footerEl)
-              : actionBar
-            : null}
-
-          {buildResult ? (
-            <div className="space-y-1.5">
-              <p
-                className={cn(
-                  "text-[13px]",
-                  buildResult.success ? "text-success" : "text-destructive",
-                )}
-              >
-                {buildResult.success
-                  ? strings.publish.buildOk
-                  : strings.publish.buildFailed}{" "}
-                · {(buildResult.durationMs / 1000).toFixed(1)}s · exit{" "}
-                {buildResult.exitCode ?? "?"}
-              </p>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border/70 bg-muted/30 p-2.5 font-mono text-[11.5px] leading-relaxed">
-                {buildResult.output || "—"}
-              </pre>
-              {buildResult.artifacts.length > 0 ? (
-                <p className="text-[11.5px] text-muted-foreground">
-                  {strings.publish.artifacts}:{" "}
-                  {buildResult.artifacts.map(fileName).join(", ")}
-                </p>
-              ) : null}
-              {buildResult.artifactsDir ? (
-                <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
-                  <span>{strings.publish.savedTo}</span>
-                  <span className="min-w-0 truncate font-mono">
-                    {buildResult.artifactsDir}
-                  </span>
-                  <InlineLink
-                    onClick={() =>
-                      void openPath(
-                        buildResult.artifactsDir as string,
-                      ).catch(() => undefined)
-                    }
-                  >
-                    {strings.publish.openFolder}
-                  </InlineLink>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {release ? (
-            <div className="space-y-1 text-[13px]">
-              <p>
-                {strings.publish.released} ·{" "}
-                <InlineLink
-                  onClick={() => void openUrl(release.release.url)}
-                >
-                  {release.release.tag}
-                </InlineLink>
-              </p>
-              {release.uploaded.length > 0 ? (
-                <p className="text-[11.5px] text-muted-foreground">
-                  {strings.publish.uploaded}: {release.uploaded.join(", ")}
-                </p>
-              ) : null}
-              {release.errors.length > 0 ? (
-                <p className="text-[11.5px] text-destructive">
-                  {release.errors.join(" · ")}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
 
           {simulation ? (
             <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/40 p-3.5">
