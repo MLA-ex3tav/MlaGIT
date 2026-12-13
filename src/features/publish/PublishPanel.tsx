@@ -467,31 +467,34 @@ export function PublishPanel({ project }: { project: Project }) {
         ) : null}
 
         {info.data?.devCommand ? (
-          dev.data?.running ? (
-            <Button
-              size="lg"
-              variant="outline"
-              onClick={() => devStop.mutate()}
-              disabled={devStop.isPending}
-            >
-              <SquareIcon aria-hidden="true" />
-              {strings.publish.stopTest}
-            </Button>
-          ) : (
-            <Button
-              size="lg"
-              variant="outline"
-              className="ml-auto"
-              title={info.data.devCommand}
-              onClick={() => devStart.mutate()}
-              disabled={devStart.isPending}
-            >
-              <PlayIcon aria-hidden="true" />
-              {devStart.isPending
-                ? strings.publish.testStarting
-                : strings.publish.testApp}
-            </Button>
-          )
+          <div className="ml-auto">
+            {dev.data?.running ? (
+              <Button
+                size="lg"
+                variant="outline"
+                className="w-32 justify-center"
+                onClick={() => devStop.mutate()}
+                disabled={devStop.isPending}
+              >
+                <SquareIcon aria-hidden="true" />
+                {strings.publish.stopTest}
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                variant="outline"
+                className="w-32 justify-center"
+                title={info.data.devCommand}
+                onClick={() => devStart.mutate()}
+                disabled={devStart.isPending}
+              >
+                <PlayIcon aria-hidden="true" />
+                {devStart.isPending
+                  ? strings.publish.testStarting
+                  : strings.publish.testApp}
+              </Button>
+            )}
+          </div>
         ) : null}
       </div>
 
