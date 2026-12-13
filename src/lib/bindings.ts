@@ -80,6 +80,10 @@ export const commands = {
 	 *  project's `pubkey`. Existing installs must be updated manually once.
 	 */
 	publishGenerateSigning: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GeneratedSigning>("publish_generate_signing", { projectId }, options),
+	envStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<EnvSessionStatus_Serialize>("env_status", { projectId }, options),
+	envRun: (projectId: string, action: string, options?: InvokeOptions) => __TAURI_INVOKE<EnvSessionStatus_Serialize>("env_run", { projectId, action }, options),
+	envStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("env_stop", { projectId }, options),
+	envLog: (projectId: string, action: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("env_log", { projectId, action }, options),
 };
 
 /* Types */
@@ -137,6 +141,7 @@ export type BuildInfo_Deserialize = {
 	lastCompiledAt?: string | null,
 	lastCompiledDir?: string | null,
 	compiledVersions: CompiledVersion_Deserialize[],
+	environment: EnvironmentInfo_Deserialize,
 };
 
 export type BuildInfo_Serialize = {
@@ -155,6 +160,7 @@ export type BuildInfo_Serialize = {
 	lastCompiledAt: string | null,
 	lastCompiledDir: string | null,
 	compiledVersions: CompiledVersion_Serialize[],
+	environment: EnvironmentInfo_Serialize,
 };
 
 export type BuildResult = BuildResult_Serialize | BuildResult_Deserialize;
@@ -383,6 +389,78 @@ export type DiffHunk = {
 export type DiffLine = {
 	origin: string,
 	content: string,
+};
+
+export type EnvSessionStatus = EnvSessionStatus_Serialize | EnvSessionStatus_Deserialize;
+
+export type EnvSessionStatus_Deserialize = {
+	running: boolean,
+	action?: string | null,
+	command?: string | null,
+	pid?: number | null,
+	logPath?: string | null,
+	port?: number | null,
+	startedAt?: string | null,
+	runtime?: string | null,
+	runtimeVersion?: string | null,
+};
+
+export type EnvSessionStatus_Serialize = {
+	running: boolean,
+	action: string | null,
+	command: string | null,
+	pid: number | null,
+	logPath: string | null,
+	port: number | null,
+	startedAt: string | null,
+	runtime: string | null,
+	runtimeVersion: string | null,
+};
+
+export type EnvironmentCommands = EnvironmentCommands_Serialize | EnvironmentCommands_Deserialize;
+
+export type EnvironmentCommands_Deserialize = {
+	dev?: string | null,
+	build?: string | null,
+	test?: string | null,
+};
+
+export type EnvironmentCommands_Serialize = {
+	dev: string | null,
+	build: string | null,
+	test: string | null,
+};
+
+export type EnvironmentInfo = EnvironmentInfo_Serialize | EnvironmentInfo_Deserialize;
+
+export type EnvironmentInfo_Deserialize = {
+	runtime: string,
+	version?: string | null,
+	systemVersion?: string | null,
+	versionMismatch?: string | null,
+	packageManager?: string | null,
+	commands: EnvironmentCommands_Deserialize,
+	env: { [key in string]: string },
+	port?: number | null,
+	autoPort: boolean,
+	manifestPath?: string | null,
+	manifestError?: string | null,
+	source: string,
+};
+
+export type EnvironmentInfo_Serialize = {
+	runtime: string,
+	version: string | null,
+	systemVersion: string | null,
+	versionMismatch: string | null,
+	packageManager: string | null,
+	commands: EnvironmentCommands_Serialize,
+	env: { [key in string]: string },
+	port: number | null,
+	autoPort: boolean,
+	manifestPath: string | null,
+	manifestError: string | null,
+	source: string,
 };
 
 /**

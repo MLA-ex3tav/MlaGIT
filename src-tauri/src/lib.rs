@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod db;
 pub mod domain;
+pub mod env;
 pub mod git;
 pub mod github;
 pub mod projects;
@@ -101,6 +102,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_clear_signing,
             commands::publish::publish_import_signing,
             commands::publish::publish_generate_signing,
+            commands::env::env_status,
+            commands::env::env_run,
+            commands::env::env_stop,
+            commands::env::env_log,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -138,6 +143,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::deploy::DetectedCredential>()
         .typ::<domain::github_api::DetectedGithubToken>()
         .typ::<domain::publish::BuildInfo>()
+        .typ::<domain::publish::EnvironmentInfo>()
+        .typ::<domain::publish::EnvironmentCommands>()
+        .typ::<domain::publish::EnvSessionStatus>()
         .typ::<domain::publish::BuildResult>()
         .typ::<domain::publish::SigningCandidate>()
         .typ::<domain::publish::GeneratedSigning>()

@@ -1,11 +1,8 @@
-use std::collections::HashMap;
 use std::net::ToSocketAddrs;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::{blocking, AppState};
 use crate::db::queries::list_provider_links;
@@ -13,49 +10,17 @@ use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
-    BuildInfo, BuildResult, DevStatus, GeneratedSigning, LastVersion, ReleaseAsset,
-    ReleaseFilePreview, ReleasePreview, UpdateSimulation, WebPreview,
+    BuildInfo, BuildResult, DevStatus, EnvSessionStatus, GeneratedSigning, LastVersion,
+    ReleaseAsset, ReleaseFilePreview, ReleasePreview, UpdateSimulation, WebPreview,
 };
+use crate::env::runner;
 use crate::publish;
 
-struct DevProcess {
-    child: Child,
-    log_path: std::path::PathBuf,
-}
-
-/// One development process per project, so **Testear** can be stopped without
-/// killing unrelated node/electron processes.
-static DEV_RUNS: LazyLock<Mutex<HashMap<String, DevProcess>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn dev_lock() -> AppResult<std::sync::MutexGuard<'static, HashMap<String, DevProcess>>> {
-    DEV_RUNS
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::Internal, "estado de test bloqueado"))
-}
-
-fn current_dev_status(project_id: &str, runs: &mut HashMap<String, DevProcess>) -> DevStatus {
-    let Some(process) = runs.get_mut(project_id) else {
-        return DevStatus {
-            running: false,
-            pid: None,
-            log_path: None,
-        };
-    };
-
-    if matches!(process.child.try_wait(), Ok(None)) {
-        DevStatus {
-            running: true,
-            pid: Some(process.child.id()),
-            log_path: Some(process.log_path.to_string_lossy().into_owned()),
-        }
-    } else {
-        runs.remove(project_id);
-        DevStatus {
-            running: false,
-            pid: None,
-            log_path: None,
-        }
+fn to_dev_status(session: EnvSessionStatus) -> DevStatus {
+    DevStatus {
+        running: session.running,
+        pid: session.pid,
+        log_path: session.log_path,
     }
 }
 
@@ -163,72 +128,7 @@ pub async fn publish_simulate_update(
 #[tauri::command]
 #[specta::specta]
 pub fn publish_dev_status(project_id: String) -> AppResult<DevStatus> {
-    let mut runs = dev_lock()?;
-    Ok(current_dev_status(&project_id, &mut runs))
-}
-
-fn start_dev(path: &str, info: &BuildInfo, project_id: &str) -> AppResult<DevStatus> {
-    let command = info.dev_command.clone().ok_or_else(|| {
-        AppError::new(
-            ErrorCode::Config,
-            "no se detectó un comando para abrir la app en desarrollo",
-        )
-    })?;
-
-    let mut runs = dev_lock()?;
-    let existing = current_dev_status(project_id, &mut runs);
-    if existing.running {
-        return Ok(existing);
-    }
-
-    let project_path = std::path::PathBuf::from(path);
-    let log_dir = project_path.join("MlaGIT");
-    std::fs::create_dir_all(&log_dir)?;
-    let log_path = log_dir.join("dev.log");
-    let log = std::fs::File::create(&log_path)?;
-    let log_err = log.try_clone()?;
-
-    let mut process = if cfg!(windows) {
-        let mut process = Command::new("cmd");
-        process.args(["/C", &command]);
-        process
-    } else {
-        let mut process = Command::new("sh");
-        process.args(["-c", &command]);
-        process
-    };
-    process
-        .current_dir(&project_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log))
-        .stderr(Stdio::from(log_err));
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: the dev server runs in
-        // the background and the app window opens on its own.
-        process.creation_flags(0x0800_0000 | 0x0000_0200);
-    }
-
-    let child = process.spawn().map_err(|error| {
-        AppError::new(ErrorCode::Io, "no se pudo abrir la app en desarrollo")
-            .with_details(error.to_string())
-    })?;
-    let pid = child.id();
-    runs.insert(
-        project_id.to_string(),
-        DevProcess {
-            child,
-            log_path: log_path.clone(),
-        },
-    );
-
-    Ok(DevStatus {
-        running: true,
-        pid: Some(pid),
-        log_path: Some(log_path.to_string_lossy().into_owned()),
-    })
+    Ok(to_dev_status(runner::status(&project_id)?))
 }
 
 #[tauri::command]
@@ -238,40 +138,33 @@ pub fn publish_dev_run(
     project_id: String,
 ) -> AppResult<DevStatus> {
     let (path, info) = build_info(&state, &project_id)?;
-    start_dev(&path, &info, &project_id)
+    let session = runner::start(&project_id, Path::new(&path), &info.environment, "dev")?;
+    Ok(to_dev_status(session))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn publish_dev_stop(project_id: String) -> AppResult<bool> {
-    let mut runs = dev_lock()?;
-    let Some(mut process) = runs.remove(&project_id) else {
-        return Ok(false);
-    };
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Kills the npm/cmd tree (and the app it launched), not just the shell.
-        let _ = Command::new("taskkill")
-            .args(["/PID", &process.child.id().to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000)
-            .status();
-    }
-    let _ = process.child.kill();
-    let _ = process.child.wait();
-    Ok(true)
+    runner::stop(&project_id)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn publish_web_preview(
-    app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<WebPreview> {
     let (path, info) = build_info(&state, &project_id)?;
-    let url = info.dev_url.clone().ok_or_else(|| {
+    let active = runner::status(&project_id)?;
+    let mut url = if active.running {
+        active
+            .port
+            .map(|port| format!("http://localhost:{port}"))
+            .or_else(|| info.dev_url.clone())
+    } else {
+        info.dev_url.clone()
+    }
+    .ok_or_else(|| {
         AppError::new(
             ErrorCode::Config,
             "no se detectó la URL del servidor de desarrollo",
@@ -279,18 +172,20 @@ pub async fn publish_web_preview(
     })?;
 
     if !dev_url_reachable(&url) {
-        {
-            let mut runs = dev_lock()?;
-            if !current_dev_status(&project_id, &mut runs).running {
-                drop(runs);
-                start_dev(&path, &info, &project_id)?;
+        if !active.running {
+            let started =
+                runner::start(&project_id, Path::new(&path), &info.environment, "dev")?;
+            if let Some(port) = started.port {
+                url = format!("http://localhost:{port}");
             }
         }
 
         wait_for_dev_url(&url).await;
     }
-    let name = state.git_service().project(&project_id)?.name;
-    open_web_preview_window(&app, &project_id, &name, &url)?;
+    tauri::Url::parse(&url).map_err(|error| {
+        AppError::new(ErrorCode::Config, "URL de vista previa inválida")
+            .with_details(error.to_string())
+    })?;
     Ok(WebPreview { url })
 }
 
@@ -321,35 +216,6 @@ async fn wait_for_dev_url(url: &str) {
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-}
-
-fn open_web_preview_window(
-    app: &AppHandle,
-    project_id: &str,
-    name: &str,
-    url: &str,
-) -> AppResult<()> {
-    let label = format!("web-preview-{project_id}");
-    if let Some(window) = app.get_webview_window(&label) {
-        let _ = window.set_focus();
-        return Ok(());
-    }
-
-    let parsed = tauri::Url::parse(url).map_err(|error| {
-        AppError::new(ErrorCode::Config, "URL de vista previa inválida")
-            .with_details(error.to_string())
-    })?;
-    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External(parsed))
-        .title(format!("{name} · Vista previa"))
-        .inner_size(1280.0, 860.0)
-        .min_inner_size(800.0, 600.0)
-        .center()
-        .build()
-        .map_err(|error| {
-            AppError::new(ErrorCode::Internal, "no se pudo abrir el visor web")
-                .with_details(error.to_string())
-        })?;
-    Ok(())
 }
 
 #[tauri::command]
@@ -391,7 +257,7 @@ pub async fn publish_build(
         )
     })?;
 
-    let mut envs: Vec<(String, String)> = Vec::new();
+    let mut envs: Vec<(String, String)> = runner::build_env_vars(&info.environment, None);
     let mut override_path = None;
     let mut signing_used = false;
 
@@ -435,15 +301,33 @@ pub async fn publish_build(
 
     let project_path = std::path::PathBuf::from(&path);
     let cleanup = override_path.clone();
-    let result = blocking(move || publish::run(Path::new(&path), &command, &envs)).await;
+    let environment = info.environment.clone();
+    let result = blocking(move || {
+        // Automatic preparation: install missing/stale dependencies first.
+        let installed = runner::ensure_dependencies(Path::new(&path), &environment)?;
+        let mut built = publish::run(Path::new(&path), &command, &envs)?;
+        if let Some(note) = installed {
+            built.output = format!("{note}\n{}", built.output);
+        }
+        Ok(built)
+    })
+    .await;
 
     if let Some(cleanup) = cleanup {
         let _ = std::fs::remove_file(cleanup);
     }
 
     let mut result = result?;
+    let env_note = runner::record_build_log(
+        &project_path,
+        &info.environment,
+        &result.command,
+        &result.output,
+    );
     if let Some(note) = version_note {
-        result.output = format!("{note}\n{}", result.output);
+        result.output = format!("{env_note}\n{note}\n{}", result.output);
+    } else {
+        result.output = format!("{env_note}\n{}", result.output);
     }
     if result.success {
         let assets = publish::release_assets(

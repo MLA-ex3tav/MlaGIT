@@ -34,3 +34,34 @@ export function bumpVersion(
   }
   return `${major}.${minor}.${patch}`;
 }
+
+/** True when `candidate` is a version newer than `current`. */
+export function isVersionNewer(
+  candidate: string | null | undefined,
+  current: string | null | undefined,
+): boolean {
+  if (!candidate) return false;
+  if (!current) return true;
+
+  const next = parseVersion(candidate);
+  const previous = parseVersion(current);
+  if (next && previous) {
+    for (let index = 0; index < 3; index += 1) {
+      if (next[index] !== previous[index]) {
+        return next[index] > previous[index];
+      }
+    }
+    return false;
+  }
+
+  return (
+    candidate.trim().replace(/^v/i, "") !== current.trim().replace(/^v/i, "")
+  );
+}
+
+/** Normalized version without a leading `v`. */
+export function cleanVersion(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const clean = raw.trim().replace(/^v/i, "");
+  return clean || null;
+}

@@ -45,7 +45,9 @@ import { strings } from "@/lib/strings";
 import { bumpVersion, cleanVersion, isVersionNewer } from "@/lib/version";
 import { cn } from "@/lib/utils";
 
+import { EnvironmentBadge, EnvironmentDisclosure } from "./EnvironmentSection";
 import { useDevStatus, useLastVersion, usePublishInfo } from "./hooks";
+import { usePreviewStore } from "./preview-store";
 
 function InlineLink({
   children,
@@ -248,6 +250,7 @@ export function PublishPanel({ project }: { project: Project }) {
         pid: null,
         logPath: null,
       });
+      usePreviewStore.getState().close();
       toast.success(strings.publish.devStopped);
     },
     onError: (error) => toast.error(toAppError(error).message),
@@ -257,7 +260,7 @@ export function PublishPanel({ project }: { project: Project }) {
     mutationFn: () => api.publishWebPreview(project.id),
     meta: { silent: true },
     onSuccess: (preview) => {
-      toast.success(`${strings.publish.webPreviewOpened} ${preview.url}`);
+      usePreviewStore.getState().open(project.id, preview.url);
       void dev.refetch();
     },
     onError: (error) => toast.error(toAppError(error).message),
@@ -585,10 +588,11 @@ export function PublishPanel({ project }: { project: Project }) {
 
   return (
     <section className="border-b border-border/70 pb-6">
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-heading text-[30px] leading-none">
           {isWeb ? strings.publish.deployTitle : strings.publish.title}
         </h2>
+        <EnvironmentBadge env={info.data?.environment} />
       </div>
 
       <dl className={cn("mt-4 grid overflow-hidden rounded-xl border border-border bg-card", !isWeb && "sm:grid-cols-2")}>
@@ -1190,6 +1194,12 @@ export function PublishPanel({ project }: { project: Project }) {
           ) : null}
         </div>
       )}
+
+      <EnvironmentDisclosure
+        projectId={project.id}
+        env={info.data?.environment}
+        dev={dev.data}
+      />
 
       <Dialog
         open={pendingBuild !== null}

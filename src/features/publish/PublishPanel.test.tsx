@@ -4,11 +4,35 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
-import type { Project } from "@/lib/bindings";
+import type { EnvironmentInfo, Project } from "@/lib/bindings";
 
 import { PublishPanel } from "./PublishPanel";
+import { usePreviewStore } from "./preview-store";
+import { WebPreviewPane } from "./WebPreviewPane";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: vi.fn(() => ({})),
+}));
+
+vi.mock("@tauri-apps/api/dpi", () => ({
+  LogicalPosition: vi.fn().mockImplementation((x: number, y: number) => ({ x, y })),
+  LogicalSize: vi
+    .fn()
+    .mockImplementation((width: number, height: number) => ({ width, height })),
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getAllWebviews: vi.fn().mockResolvedValue([]),
+  Webview: class {
+    close = vi.fn().mockResolvedValue(undefined);
+    setPosition = vi.fn().mockResolvedValue(undefined);
+    setSize = vi.fn().mockResolvedValue(undefined);
+    show = vi.fn().mockResolvedValue(undefined);
+    hide = vi.fn().mockResolvedValue(undefined);
+  },
+}));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -21,6 +45,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       publishDevRun: vi.fn(),
       publishDevStop: vi.fn(),
       publishWebPreview: vi.fn(),
+      envRun: vi.fn(),
+      openProjectPath: vi.fn(),
       publishBuild: vi.fn(),
       publishRelease: vi.fn(),
       publishReleasePreview: vi.fn(),
@@ -47,6 +73,25 @@ const project: Project = {
   lastOpenedAt: null,
 };
 
+const defaultEnvironment: EnvironmentInfo = {
+  runtime: "node",
+  version: "22.12.0",
+  systemVersion: "22.12.0",
+  versionMismatch: null,
+  packageManager: "npm",
+  commands: {
+    dev: "npm run dev",
+    build: "npm run build",
+    test: "npm run test",
+  },
+  env: {},
+  port: 3000,
+  autoPort: false,
+  manifestPath: null,
+  manifestError: null,
+  source: "detected",
+};
+
 function renderPanel() {
   return render(
     <QueryClientProvider
@@ -59,6 +104,7 @@ function renderPanel() {
 
 describe("PublishPanel", () => {
   beforeEach(() => {
+    usePreviewStore.getState().close();
     vi.mocked(api.publishLastVersion).mockResolvedValue({
       version: null,
       source: null,
@@ -133,6 +179,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: ["vercel"],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -171,6 +218,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: ["vercel"],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -185,9 +233,37 @@ describe("PublishPanel", () => {
 
     await user.click(screen.getByRole("button", { name: /ver web/i }));
     expect(api.publishWebPreview).toHaveBeenCalledWith("p1");
+    expect(usePreviewStore.getState()).toMatchObject({
+      projectId: "p1",
+      url: "http://localhost:3000",
+    });
 
     await user.click(screen.getByRole("button", { name: /^detener$/i }));
     expect(api.publishDevStop).toHaveBeenCalledWith("p1");
+    expect(usePreviewStore.getState().projectId).toBeNull();
+  });
+
+  it("el visor alterna entre escritorio y el panel móvil", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WebPreviewPane project={project} url="http://localhost:3000" />
+      </QueryClientProvider>,
+    );
+
+    const pane = screen.getByRole("region", { name: "Ver web" });
+    const mobile = screen.getByRole("button", { name: /móvil/i });
+    const desktop = screen.getByRole("button", { name: /escritorio/i });
+    expect(pane).toHaveClass("w-full", "h-full");
+
+    await user.click(mobile);
+    expect(mobile).toHaveAttribute("aria-pressed", "true");
+    expect(pane).toHaveClass("w-[min(480px,100%)]", "h-full");
+
+    await user.click(desktop);
+    expect(desktop).toHaveAttribute("aria-pressed", "true");
+    expect(pane).toHaveClass("w-full", "h-full");
   });
 
   it("en escritorio muestra compilar y publicar en GitHub", async () => {
@@ -206,6 +282,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -278,6 +355,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -314,6 +392,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -352,6 +431,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -386,6 +466,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -433,6 +514,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -468,6 +550,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/1.0.4",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -538,6 +621,7 @@ describe("PublishPanel", () => {
         },
       ],
       webProviders: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -578,6 +662,7 @@ describe("PublishPanel", () => {
       lastCompiledAt: "2026-12-06T19:00:00Z",
       lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
       compiledVersions: [],
+      environment: defaultEnvironment,
     });
 
     renderPanel();
@@ -619,6 +704,7 @@ describe("PublishPanel", () => {
       lastCompiledDir: "C:/demo/MlaGIT/0.1.0",
       compiledVersions: [],
       webProviders: [],
+      environment: defaultEnvironment,
     });
     vi.mocked(api.publishSimulateUpdate).mockResolvedValue({
       endpoint: "https://example.test/latest.json",
@@ -652,5 +738,75 @@ describe("PublishPanel", () => {
       screen.getByText(/704373B4C0D4BF53 \/ 704373B4C0D4BF53/),
     ).toBeInTheDocument();
     expect(screen.getByText(/válida/i)).toBeInTheDocument();
+  });
+
+  it("muestra el badge y el panel de entorno con comandos y avisos", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "1.0.0",
+      kind: "next",
+      framework: "Next.js",
+      buildCommand: "pnpm build",
+      devCommand: "pnpm dev",
+      devUrl: "http://localhost:3000",
+      isWeb: true,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: null,
+      lastCompiledAt: null,
+      lastCompiledDir: null,
+      compiledVersions: [],
+      webProviders: ["vercel"],
+      environment: {
+        runtime: "node",
+        version: "22.12.0",
+        systemVersion: "20.18.0",
+        versionMismatch:
+          "El sistema tiene Node 20.18.0, pero el proyecto espera 22.12.0.",
+        packageManager: "pnpm@10.4.1",
+        commands: {
+          dev: "pnpm dev",
+          build: "pnpm build",
+          test: "pnpm test",
+        },
+        env: { NODE_ENV: "development" },
+        port: 3000,
+        autoPort: true,
+        manifestPath: "C:/demo/mlagit.env.json",
+        manifestError: null,
+        source: "manifest",
+      },
+    });
+
+    renderPanel();
+
+    const badges = await screen.findAllByText(/Node 20\.18\.0 · pnpm@10\.4\.1/);
+    expect(badges.length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByText(/^Entorno$/));
+
+    expect(
+      screen.getByText(/El sistema tiene Node 20\.18\.0, pero el proyecto espera 22\.12\.0\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText("pnpm dev")).toBeInTheDocument();
+    expect(screen.getByText("pnpm build")).toBeInTheDocument();
+    expect(screen.getByText("pnpm test")).toBeInTheDocument();
+    expect(screen.getByText("NODE_ENV=")).toBeInTheDocument();
+
+    vi.mocked(api.envRun).mockResolvedValue({
+      running: true,
+      action: "test",
+      command: "pnpm test",
+      pid: 777,
+      logPath: "C:/demo/MlaGIT/logs/test.log",
+      port: null,
+      startedAt: "2026-12-06T19:00:00Z",
+      runtime: "node",
+      runtimeVersion: "22.12.0",
+    });
+    vi.mocked(api.openProjectPath).mockResolvedValue(null);
+    await user.click(screen.getByRole("button", { name: /ejecutar test/i }));
+    expect(api.envRun).toHaveBeenCalledWith("p1", "test");
   });
 });

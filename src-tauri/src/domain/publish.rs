@@ -1,6 +1,47 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::domain::provider::ProviderId;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentCommands {
+    pub dev: Option<String>,
+    pub build: Option<String>,
+    pub test: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentInfo {
+    pub runtime: String,
+    pub version: Option<String>,
+    pub system_version: Option<String>,
+    pub version_mismatch: Option<String>,
+    pub package_manager: Option<String>,
+    pub commands: EnvironmentCommands,
+    pub env: BTreeMap<String, String>,
+    pub port: Option<u16>,
+    pub auto_port: bool,
+    pub manifest_path: Option<String>,
+    pub manifest_error: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvSessionStatus {
+    pub running: bool,
+    pub action: Option<String>,
+    pub command: Option<String>,
+    pub pid: Option<u32>,
+    pub log_path: Option<String>,
+    pub port: Option<u16>,
+    pub started_at: Option<String>,
+    pub runtime: Option<String>,
+    pub runtime_version: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +61,7 @@ pub struct BuildInfo {
     pub last_compiled_at: Option<String>,
     pub last_compiled_dir: Option<String>,
     pub compiled_versions: Vec<CompiledVersion>,
+    pub environment: EnvironmentInfo,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

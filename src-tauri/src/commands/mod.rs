@@ -1,3 +1,4 @@
+pub mod env;
 pub mod github;
 pub mod git;
 pub mod projects;

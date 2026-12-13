@@ -15,6 +15,7 @@ import type {
   DeviceCode,
   DevicePoll,
   DevStatus,
+  EnvSessionStatus,
   FileDiff,
   GeneratedSigning,
   GithubConnection,
@@ -249,6 +250,14 @@ export const api = {
     commands.publishImportSigning(projectId, path, password ?? null),
   publishGenerateSigning: (projectId: string): Promise<GeneratedSigning> =>
     commands.publishGenerateSigning(projectId),
+
+  envStatus: (projectId: string): Promise<EnvSessionStatus> =>
+    commands.envStatus(projectId),
+  envRun: (projectId: string, action: string): Promise<EnvSessionStatus> =>
+    commands.envRun(projectId, action),
+  envStop: (projectId: string): Promise<boolean> => commands.envStop(projectId),
+  envLog: (projectId: string, action: string): Promise<string> =>
+    commands.envLog(projectId, action),
 
   githubDetectCli: (): Promise<DetectedGithubToken | null> =>
     commands.githubDetectCli(),

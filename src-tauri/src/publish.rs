@@ -110,9 +110,29 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
     let package = read_package_json(project_path);
     let package_manager = package_manager(project_path);
     let framework = detect_framework(project_path, package.as_ref());
-    let build_command = build_command(project_path, framework, package.as_ref(), package_manager);
-    let dev_command = dev_command(project_path, framework, package.as_ref(), package_manager);
-    let dev_url = dev_url(project_path, framework, package.as_ref());
+    let detected_build_command = build_command(project_path, framework, package.as_ref(), package_manager);
+    let detected_dev_command = dev_command(project_path, framework, package.as_ref(), package_manager);
+    let detected_dev_url = dev_url(project_path, framework, package.as_ref());
+    let detected_port = detected_dev_url
+        .as_deref()
+        .and_then(crate::env::manifest::port_from_url);
+    let environment = crate::env::manifest::resolve(
+        project_path,
+        detected_dev_command.as_deref(),
+        detected_build_command.as_deref(),
+        detected_port,
+    );
+    let build_command = environment.commands.build.clone().or(detected_build_command);
+    let dev_command = environment.commands.dev.clone().or(detected_dev_command);
+    let dev_url = if let Some(port) = environment.port {
+        if detected_port == Some(port) {
+            detected_dev_url
+        } else {
+            Some(format!("http://localhost:{port}"))
+        }
+    } else {
+        detected_dev_url
+    };
 
     let web_providers: Vec<ProviderId> = links
         .iter()
@@ -179,6 +199,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
                 artifacts: build.artifacts.clone(),
             })
             .collect(),
+        environment,
     }
 }
 
@@ -200,6 +221,12 @@ pub fn compiled_builds(project_path: &Path) -> Vec<CompiledBuild> {
     for entry in entries.flatten() {
         let directory = entry.path();
         if !directory.is_dir() {
+            continue;
+        }
+        if matches!(
+            directory.file_name().and_then(|value| value.to_str()),
+            Some("logs")
+        ) {
             continue;
         }
 

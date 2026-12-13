@@ -69,7 +69,12 @@ En la página principal (**Resumen**) de cada proyecto:
   proveedor Vercel/Netlify/Cloudflare): aparecen **Testear**/**Detener** y
   **Ver web**; no se ofrece compilar porque el proveedor construye en la nube.
   **Ver web** arranca el servidor de desarrollo si hace falta, espera a que
-  responda y abre el sitio en una ventana de vista previa de MlaGIT (puerto
+  responda y muestra el sitio **embebido en la propia ventana de MlaGIT**
+  (no en otra app ni en un iframe: Next.js y otros frameworks envían
+  `X-Frame-Options: DENY`). El visor entra en modo enfoque: la barra lateral
+  se reduce a un raíl de iconos y el sitio ocupa casi toda la ventana, con
+  toolbar delgada para alternar **Escritorio** (ancho completo) y **Móvil**
+  (390 px centrado), recargar y cerrar el visor (puerto
   detectado del script o del framework: 3000 Next/Nuxt/Remix, 4321 Astro,
   5173 Vite/SvelteKit, 8000 Gatsby). Vercel relanza el último deployment con
   el último commit, Netlify lanza un build y Cloudflare abre su panel para el
@@ -94,8 +99,19 @@ En la página principal (**Resumen**) de cada proyecto:
 detectado (`npm run tauri dev`, `npm run dev`/`electron` en Electron,
 `flutter run`, `npx cap run android`, `npm run dev` en web…) en segundo plano,
 sin generar instalador, y muestra **Detener** mientras siga abierta. La salida
-del comando se guarda en `MlaGIT/dev.log` (enlace **Ver log**) para diagnosticar
-errores de arranque.
+del comando se guarda en `MlaGIT/logs/dev.log` (enlace **Ver log**) para
+diagnosticar errores de arranque.
+
+**Todo automático, sin configurar nada:** al abrir un proyecto MlaGIT genera
+solo su `mlagit.env.json` (`runtime`, `version`, `packageManager`, puerto
+`auto` cuando aplica) desde lo detectado, sin sobrescribir uno existente.
+Antes de Testear/Test/Compilar instala las dependencias que falten o estén
+desactualizadas (`npm ci`/`pnpm install --frozen-lockfile`/`flutter pub get`
+según lockfile, con reintento sin modo estricto) y deja rastro en
+`MlaGIT/logs/install.log`. El bloque **Entorno** muestra el badge
+(`Node 22.12.0 · pnpm`), avisos de versión y el botón **Ejecutar test**. Un
+manifiesto manual sigue siendo posible (`runtime`, `version`, `commands`,
+`env`, `ports.dev`), pero no hace falta crearlo.
 
 En **Compilaciones guardadas** aparece el historial de carpetas archivadas
 `MlaGIT/<versión>/` (versión, fecha y artefactos), cada una con **Abrir
