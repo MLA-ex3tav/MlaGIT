@@ -66,6 +66,7 @@ export const commands = {
 	publishDevStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_status", { projectId }, options),
 	publishDevRun: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_run", { projectId }, options),
 	publishDevStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("publish_dev_stop", { projectId }, options),
+	publishWebPreview: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebPreview>("publish_web_preview", { projectId }, options),
 	publishBuild: (projectId: string, version: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version }, options),
 	publishReleasePreview: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePreview_Serialize>("publish_release_preview", { projectId, version }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
@@ -126,6 +127,7 @@ export type BuildInfo_Deserialize = {
 	framework: string,
 	buildCommand?: string | null,
 	devCommand?: string | null,
+	devUrl?: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
@@ -143,6 +145,7 @@ export type BuildInfo_Serialize = {
 	framework: string,
 	buildCommand: string | null,
 	devCommand: string | null,
+	devUrl: string | null,
 	isWeb: boolean,
 	webProviders: ProviderId[],
 	requiresSigning: boolean,
@@ -729,6 +732,10 @@ export type UpdateSimulation_Serialize = {
 	signatureValid: boolean,
 	notes: string | null,
 	error: string | null,
+};
+
+export type WebPreview = {
+	url: string,
 };
 
 export type WorkflowRun = WorkflowRun_Serialize | WorkflowRun_Deserialize;

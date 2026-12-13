@@ -1,9 +1,11 @@
 use std::collections::HashMap;
+use std::net::ToSocketAddrs;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands::{blocking, AppState};
 use crate::db::queries::list_provider_links;
@@ -12,7 +14,7 @@ use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
     BuildInfo, BuildResult, DevStatus, GeneratedSigning, LastVersion, ReleaseAsset,
-    ReleaseFilePreview, ReleasePreview, UpdateSimulation,
+    ReleaseFilePreview, ReleasePreview, UpdateSimulation, WebPreview,
 };
 use crate::publish;
 
@@ -165,13 +167,7 @@ pub fn publish_dev_status(project_id: String) -> AppResult<DevStatus> {
     Ok(current_dev_status(&project_id, &mut runs))
 }
 
-#[tauri::command]
-#[specta::specta]
-pub fn publish_dev_run(
-    state: State<'_, AppState>,
-    project_id: String,
-) -> AppResult<DevStatus> {
-    let (path, info) = build_info(&state, &project_id)?;
+fn start_dev(path: &str, info: &BuildInfo, project_id: &str) -> AppResult<DevStatus> {
     let command = info.dev_command.clone().ok_or_else(|| {
         AppError::new(
             ErrorCode::Config,
@@ -180,12 +176,12 @@ pub fn publish_dev_run(
     })?;
 
     let mut runs = dev_lock()?;
-    let existing = current_dev_status(&project_id, &mut runs);
+    let existing = current_dev_status(project_id, &mut runs);
     if existing.running {
         return Ok(existing);
     }
 
-    let project_path = std::path::PathBuf::from(&path);
+    let project_path = std::path::PathBuf::from(path);
     let log_dir = project_path.join("MlaGIT");
     std::fs::create_dir_all(&log_dir)?;
     let log_path = log_dir.join("dev.log");
@@ -221,7 +217,7 @@ pub fn publish_dev_run(
     })?;
     let pid = child.id();
     runs.insert(
-        project_id,
+        project_id.to_string(),
         DevProcess {
             child,
             log_path: log_path.clone(),
@@ -233,6 +229,16 @@ pub fn publish_dev_run(
         pid: Some(pid),
         log_path: Some(log_path.to_string_lossy().into_owned()),
     })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn publish_dev_run(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<DevStatus> {
+    let (path, info) = build_info(&state, &project_id)?;
+    start_dev(&path, &info, &project_id)
 }
 
 #[tauri::command]
@@ -255,6 +261,95 @@ pub fn publish_dev_stop(project_id: String) -> AppResult<bool> {
     let _ = process.child.kill();
     let _ = process.child.wait();
     Ok(true)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn publish_web_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<WebPreview> {
+    let (path, info) = build_info(&state, &project_id)?;
+    let url = info.dev_url.clone().ok_or_else(|| {
+        AppError::new(
+            ErrorCode::Config,
+            "no se detectó la URL del servidor de desarrollo",
+        )
+    })?;
+
+    if !dev_url_reachable(&url) {
+        {
+            let mut runs = dev_lock()?;
+            if !current_dev_status(&project_id, &mut runs).running {
+                drop(runs);
+                start_dev(&path, &info, &project_id)?;
+            }
+        }
+
+        wait_for_dev_url(&url).await;
+    }
+    let name = state.git_service().project(&project_id)?.name;
+    open_web_preview_window(&app, &project_id, &name, &url)?;
+    Ok(WebPreview { url })
+}
+
+fn dev_url_reachable(url: &str) -> bool {
+    let Ok(parsed) = tauri::Url::parse(url) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let (Some(host), Some(port)) = (parsed.host_str(), parsed.port_or_known_default()) else {
+        return false;
+    };
+    let Ok(addrs) = (host, port).to_socket_addrs() else {
+        return false;
+    };
+    addrs.into_iter().any(|addr| {
+        std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+    })
+}
+
+/// Polls the dev server until it accepts connections (first Next.js/Vite start
+/// can take a while), so the viewer does not open on a connection error.
+async fn wait_for_dev_url(url: &str) {
+    for _ in 0..60 {
+        if dev_url_reachable(url) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+fn open_web_preview_window(
+    app: &AppHandle,
+    project_id: &str,
+    name: &str,
+    url: &str,
+) -> AppResult<()> {
+    let label = format!("web-preview-{project_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let parsed = tauri::Url::parse(url).map_err(|error| {
+        AppError::new(ErrorCode::Config, "URL de vista previa inválida")
+            .with_details(error.to_string())
+    })?;
+    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External(parsed))
+        .title(format!("{name} · Vista previa"))
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(800.0, 600.0)
+        .center()
+        .build()
+        .map_err(|error| {
+            AppError::new(ErrorCode::Internal, "no se pudo abrir el visor web")
+                .with_details(error.to_string())
+        })?;
+    Ok(())
 }
 
 #[tauri::command]

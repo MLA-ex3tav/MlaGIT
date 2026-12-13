@@ -33,6 +33,7 @@ import type {
   ReleaseInfo,
   ReleasePreview,
   UpdateSimulation,
+  WebPreview,
   WorkflowRun,
   WorktreeStatus,
 } from "@/lib/bindings";
@@ -214,6 +215,8 @@ export const api = {
     commands.publishDevRun(projectId),
   publishDevStop: (projectId: string): Promise<boolean> =>
     commands.publishDevStop(projectId),
+  publishWebPreview: (projectId: string): Promise<WebPreview> =>
+    commands.publishWebPreview(projectId),
   publishBuild: (projectId: string, version?: string): Promise<BuildResult> =>
     commands.publishBuild(projectId, version ?? null),
   publishRelease: (

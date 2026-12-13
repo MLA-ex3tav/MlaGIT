@@ -52,8 +52,11 @@
 - [ ] Los botones **Parche / Menor / Mayor** rellenan 1.0.4 / 1.1.0 / 2.0.0
       (o el salto correcto desde la última) y respetan el prefijo `v`.
 - [ ] Publicar crea el tag con el estilo de las releases existentes.
-- [ ] En **Resumen** aparece la tarjeta de publicación; en un proyecto web solo
-      salen los botones de despliegue y **no** aparece "Compilar".
+- [ ] En **Resumen** aparece la tarjeta de publicación; en un proyecto web
+      salen **Testear**, **Detener** y **Ver web**, y **no** aparece "Compilar".
+- [ ] **Ver web** arranca el servidor de desarrollo, espera a que responda y
+      abre el sitio en una ventana de vista previa de MlaGIT; **Detener** lo
+      cierra.
 - [ ] "Compilar vX", "Compilar y publicar vX" y, con compilación pendiente,
       "Publicar en GitHub vX" aparecen a la vez. El combinado ejecuta el
       build, muestra salida/duración/resultado y, al terminar bien, abre la

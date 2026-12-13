@@ -66,10 +66,14 @@ CLI logueado, **Usar token de GitHub CLI** sigue siendo la vía más rápida.
 En la página principal (**Resumen**) de cada proyecto:
 
 - **Proyectos web** (Next.js, Nuxt, Astro, SvelteKit, Remix, Gatsby, Vite o
-  proveedor Vercel/Netlify/Cloudflare): solo aparecen los botones de despliegue;
-  no se ofrece compilar porque el proveedor construye en la nube. Vercel
-  relanza el último deployment con el último commit, Netlify lanza un build y
-  Cloudflare abre su panel para el despliegue manual.
+  proveedor Vercel/Netlify/Cloudflare): aparecen **Testear**/**Detener** y
+  **Ver web**; no se ofrece compilar porque el proveedor construye en la nube.
+  **Ver web** arranca el servidor de desarrollo si hace falta, espera a que
+  responda y abre el sitio en una ventana de vista previa de MlaGIT (puerto
+  detectado del script o del framework: 3000 Next/Nuxt/Remix, 4321 Astro,
+  5173 Vite/SvelteKit, 8000 Gatsby). Vercel relanza el último deployment con
+  el último commit, Netlify lanza un build y Cloudflare abre su panel para el
+  despliegue manual.
 - **Apps de escritorio y móviles** (Tauri, Electron, Capacitor, Expo, React
   Native, Flutter): versión editable y tres botones: **Compilar vX**,
   **Compilar y publicar vX** y, cuando la última compilada es más nueva que

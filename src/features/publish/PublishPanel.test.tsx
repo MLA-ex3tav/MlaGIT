@@ -20,6 +20,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       publishDevStatus: vi.fn(),
       publishDevRun: vi.fn(),
       publishDevStop: vi.fn(),
+      publishWebPreview: vi.fn(),
       publishBuild: vi.fn(),
       publishRelease: vi.fn(),
       publishReleasePreview: vi.fn(),
@@ -74,6 +75,9 @@ describe("PublishPanel", () => {
       logPath: "C:/demo/MlaGIT/dev.log",
     });
     vi.mocked(api.publishDevStop).mockResolvedValue(true);
+    vi.mocked(api.publishWebPreview).mockResolvedValue({
+      url: "http://localhost:3000",
+    });
     vi.mocked(api.publishSetSigning).mockResolvedValue(null);
     vi.mocked(api.publishClearSigning).mockResolvedValue(null);
     vi.mocked(api.publishReleasePreview).mockResolvedValue({
@@ -140,6 +144,50 @@ describe("PublishPanel", () => {
     expect(
       screen.queryByRole("button", { name: /compilar/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("en web abre el servidor y el visor sin empaquetar", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishDevStatus)
+      .mockResolvedValueOnce({ running: false, pid: null, logPath: null })
+      .mockResolvedValue({
+        running: true,
+        pid: 4321,
+        logPath: "C:/demo/MlaGIT/dev.log",
+      });
+    vi.mocked(api.publishInfo).mockResolvedValue({
+      version: "1.2.3",
+      kind: "next",
+      framework: "Next.js",
+      buildCommand: "npm run build",
+      devCommand: "npm run dev",
+      devUrl: "http://localhost:3000",
+      isWeb: true,
+      requiresSigning: false,
+      signingConfigured: false,
+      signingCandidates: [],
+      lastCompiledVersion: "1.0.3",
+      lastCompiledAt: "2026-12-06T19:00:00Z",
+      lastCompiledDir: "C:/demo/MlaGIT/1.0.3",
+      compiledVersions: [],
+      webProviders: ["vercel"],
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("button", { name: /^testear$/i }),
+    );
+    expect(api.publishDevRun).toHaveBeenCalledWith("p1");
+    expect(
+      await screen.findByRole("button", { name: /^detener$/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /ver web/i }));
+    expect(api.publishWebPreview).toHaveBeenCalledWith("p1");
+
+    await user.click(screen.getByRole("button", { name: /^detener$/i }));
+    expect(api.publishDevStop).toHaveBeenCalledWith("p1");
   });
 
   it("en escritorio muestra compilar y publicar en GitHub", async () => {

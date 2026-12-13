@@ -259,6 +259,9 @@ export const strings = {
     devStarted: "App abierta en modo desarrollo.",
     devStopped: "App de desarrollo detenida.",
     viewLog: "Ver log",
+    openWeb: "Ver web",
+    openingWeb: "Abriendo visor web…",
+    webPreviewOpened: "Visor web abierto:",
     confirmBuildAndPublishTitle: "Compilar y publicar v{version}",
     confirmBuildAndPublishBody:
       "Se actualizará la versión del proyecto a v{version}, se compilará y se preparará la publicación en GitHub con esos artefactos. ¿Continuar?",

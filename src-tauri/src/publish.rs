@@ -112,6 +112,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
     let framework = detect_framework(project_path, package.as_ref());
     let build_command = build_command(project_path, framework, package.as_ref(), package_manager);
     let dev_command = dev_command(project_path, framework, package.as_ref(), package_manager);
+    let dev_url = dev_url(project_path, framework, package.as_ref());
 
     let web_providers: Vec<ProviderId> = links
         .iter()
@@ -158,6 +159,7 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         framework: framework.label.to_string(),
         build_command,
         dev_command,
+        dev_url,
         is_web,
         web_providers,
         requires_signing: tauri_requires_signing(project_path),
@@ -907,6 +909,68 @@ fn dev_command(
         }),
     }
     .filter(|command| !command.trim().is_empty())
+}
+
+/// URL where the development server listens, used by the web viewer.
+fn dev_url(
+    project_path: &Path,
+    framework: Framework,
+    package: Option<&PackageJson>,
+) -> Option<String> {
+    if let Ok(raw) = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(url) = value.pointer("/build/devUrl").and_then(|url| url.as_str()) {
+                if !url.trim().is_empty() {
+                    return Some(url.trim().to_string());
+                }
+            }
+        }
+    }
+
+    let port_from_script = package.and_then(|package| {
+        ["dev", "start", "serve"]
+            .iter()
+            .find_map(|name| package.scripts.get(*name))
+            .and_then(|script| port_in_text(script))
+    });
+    if let Some(port) = port_from_script {
+        return Some(format!("http://localhost:{port}"));
+    }
+
+    for config in [
+        "vite.config.ts",
+        "vite.config.js",
+        "vite.config.mjs",
+        "nuxt.config.ts",
+        "astro.config.mjs",
+    ] {
+        if let Ok(raw) = std::fs::read_to_string(project_path.join(config)) {
+            if raw.contains("server") || raw.contains("devServer") {
+                if let Some(port) = port_in_text(&raw) {
+                    return Some(format!("http://localhost:{port}"));
+                }
+            }
+        }
+    }
+
+    let port = match framework.id {
+        "next" | "nuxt" | "remix" => 3000,
+        "astro" => 4321,
+        "gatsby" => 8000,
+        "vite" | "sveltekit" => 5173,
+        "capacitor" => 5173,
+        _ => return None,
+    };
+    Some(format!("http://localhost:{port}"))
+}
+
+fn port_in_text(raw: &str) -> Option<u16> {
+    let pattern = Regex::new(r"(?:--port[ =]?|-p[ =]?|PORT=|port\s*:\s*)(\d{2,5})")
+        .expect("dev port regex");
+    pattern
+        .captures(raw)
+        .and_then(|captures| captures.get(1))
+        .and_then(|value| value.as_str().parse::<u16>().ok())
 }
 
 fn capacitor_build(
@@ -2345,7 +2409,11 @@ mod tests {
     fn detects_the_dev_command_for_each_framework() {
         let tauri = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tauri.path().join("src-tauri")).unwrap();
-        std::fs::write(tauri.path().join("src-tauri/tauri.conf.json"), "{}").unwrap();
+        std::fs::write(
+            tauri.path().join("src-tauri/tauri.conf.json"),
+            r#"{"build":{"devUrl":"http://localhost:1420"}}"#,
+        )
+        .unwrap();
         std::fs::write(
             tauri.path().join("package.json"),
             package_with("", "", r#""tauri":"tauri""#),
@@ -2354,6 +2422,10 @@ mod tests {
         assert_eq!(
             detect(tauri.path(), &[]).dev_command.as_deref(),
             Some("npm run tauri dev")
+        );
+        assert_eq!(
+            detect(tauri.path(), &[]).dev_url.as_deref(),
+            Some("http://localhost:1420")
         );
 
         let electron = tempfile::tempdir().unwrap();
@@ -2384,6 +2456,10 @@ mod tests {
         assert_eq!(
             detect(web.path(), &[]).dev_command.as_deref(),
             Some("npm run dev")
+        );
+        assert_eq!(
+            detect(web.path(), &[]).dev_url.as_deref(),
+            Some("http://localhost:5173")
         );
 
         let flutter = tempfile::tempdir().unwrap();

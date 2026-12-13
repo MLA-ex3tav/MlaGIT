@@ -6,6 +6,7 @@ import {
   CircleCheckIcon,
   CloudUploadIcon,
   FolderArchiveIcon,
+  GlobeIcon,
   HammerIcon,
   PackageIcon,
   PlayIcon,
@@ -252,6 +253,16 @@ export function PublishPanel({ project }: { project: Project }) {
     onError: (error) => toast.error(toAppError(error).message),
   });
 
+  const webPreview = useMutation({
+    mutationFn: () => api.publishWebPreview(project.id),
+    meta: { silent: true },
+    onSuccess: (preview) => {
+      toast.success(`${strings.publish.webPreviewOpened} ${preview.url}`);
+      void dev.refetch();
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
   const publishRelease = useMutation({
     mutationFn: (tag: string) => api.publishRelease(project.id, tag),
     meta: { silent: true },
@@ -438,6 +449,58 @@ export function PublishPanel({ project }: { project: Project }) {
   const canBuild = Boolean(info.data?.buildCommand);
   const signingRequired = Boolean(info.data?.requiresSigning);
 
+  const devButton = info.data?.devCommand ? (
+    dev.data?.running ? (
+      <Button
+        size="lg"
+        variant="outline"
+        className="w-32 justify-center"
+        onClick={() => devStop.mutate()}
+        disabled={devStop.isPending}
+      >
+        <SquareIcon aria-hidden="true" />
+        {strings.publish.stopTest}
+      </Button>
+    ) : (
+      <Button
+        size="lg"
+        variant="outline"
+        className="w-32 justify-center"
+        title={info.data.devCommand}
+        onClick={() => devStart.mutate()}
+        disabled={devStart.isPending}
+      >
+        <PlayIcon aria-hidden="true" />
+        {devStart.isPending
+          ? strings.publish.testStarting
+          : strings.publish.testApp}
+      </Button>
+    )
+  ) : null;
+
+  const devNote = dev.data?.running ? (
+    <p className="animate-enter flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+      <span className="font-medium text-foreground">
+        {strings.publish.devRunning}
+      </span>
+      {dev.data.pid ? <span>· PID {dev.data.pid}</span> : null}
+      {dev.data.logPath ? (
+        <span>
+          ·{" "}
+          <InlineLink
+            onClick={() =>
+              void api
+                .openProjectPath(project.id, dev.data.logPath as string)
+                .catch(notifyOpenError)
+            }
+          >
+            {strings.publish.viewLog}
+          </InlineLink>
+        </span>
+      ) : null}
+    </p>
+  ) : null;
+
   const actions = (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -466,60 +529,10 @@ export function PublishPanel({ project }: { project: Project }) {
           </Button>
         ) : null}
 
-        {info.data?.devCommand ? (
-          <div className="ml-auto">
-            {dev.data?.running ? (
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-32 justify-center"
-                onClick={() => devStop.mutate()}
-                disabled={devStop.isPending}
-              >
-                <SquareIcon aria-hidden="true" />
-                {strings.publish.stopTest}
-              </Button>
-            ) : (
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-32 justify-center"
-                title={info.data.devCommand}
-                onClick={() => devStart.mutate()}
-                disabled={devStart.isPending}
-              >
-                <PlayIcon aria-hidden="true" />
-                {devStart.isPending
-                  ? strings.publish.testStarting
-                  : strings.publish.testApp}
-              </Button>
-            )}
-          </div>
-        ) : null}
+        {devButton ? <div className="ml-auto">{devButton}</div> : null}
       </div>
 
-      {dev.data?.running ? (
-        <p className="animate-enter flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">
-            {strings.publish.devRunning}
-          </span>
-          {dev.data.pid ? <span>· PID {dev.data.pid}</span> : null}
-          {dev.data.logPath ? (
-            <span>
-              ·{" "}
-              <InlineLink
-                onClick={() =>
-                  void api
-                    .openProjectPath(project.id, dev.data.logPath as string)
-                    .catch(notifyOpenError)
-                }
-              >
-                {strings.publish.viewLog}
-              </InlineLink>
-            </span>
-          ) : null}
-        </p>
-      ) : null}
+      {devNote}
 
       {canPublish ? (
         <div className="animate-enter flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/30 bg-success/8 px-3 py-2.5">
@@ -638,6 +651,34 @@ export function PublishPanel({ project }: { project: Project }) {
 
       {isWeb ? (
         <div className="mt-4 space-y-3">
+          {devButton || info.data?.devUrl ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {devButton}
+              {info.data?.devUrl ? (
+                <Button
+                  size="lg"
+                  onClick={() => webPreview.mutate()}
+                  disabled={webPreview.isPending}
+                  title={info.data.devUrl}
+                >
+                  <GlobeIcon aria-hidden="true" />
+                  {webPreview.isPending
+                    ? strings.publish.openingWeb
+                    : strings.publish.openWeb}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {devNote}
+
+          {webPreview.isPending ? (
+            <TaskProgress
+              label={strings.publish.openingWeb}
+              detail={info.data?.devUrl}
+            />
+          ) : null}
+
           {info.data && info.data.webProviders.length === 0 ? (
             <p className="text-[12.5px] text-muted-foreground">
               {strings.publish.noWebProvider}

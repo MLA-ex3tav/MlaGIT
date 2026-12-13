@@ -91,6 +91,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_dev_status,
             commands::publish::publish_dev_run,
             commands::publish::publish_dev_stop,
+            commands::publish::publish_web_preview,
             commands::publish::publish_build,
             commands::publish::publish_release_preview,
             commands::publish::publish_release,
