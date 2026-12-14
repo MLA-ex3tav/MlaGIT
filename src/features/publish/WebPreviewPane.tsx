@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { Webview, getAllWebviews } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  BugIcon,
+  CameraIcon,
   MonitorIcon,
   RefreshCwIcon,
   SmartphoneIcon,
   SquareIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,9 +18,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api, toAppError } from "@/lib/api";
 import type { Project } from "@/lib/bindings";
+import { notifyOpenError } from "@/lib/notify";
 import { strings } from "@/lib/strings";
 
 import { usePreviewStore } from "./preview-store";
+import { WebCheckpoints } from "./WebCheckpoints";
 
 const modalSelector = '[data-slot="dialog-overlay"]';
 
@@ -38,7 +43,58 @@ export function WebPreviewPane({
   const setMode = usePreviewStore((state) => state.setMode);
   const queryClient = useQueryClient();
   const [reloads, setReloads] = useState(0);
+  const [webviewLabel, setWebviewLabel] = useState<string | null>(null);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  const diagnostics = useQuery({
+    queryKey: ["preview", "diagnostics", webviewLabel],
+    queryFn: () => api.previewDiagnostics(webviewLabel as string),
+    enabled: Boolean(webviewLabel),
+    refetchInterval: 5000,
+    retry: false,
+  });
+  const diagnosticErrors = diagnostics.data ?? [];
+
+  const clearDiagnostics = async () => {
+    if (!webviewLabel) return;
+    await api
+      .previewDiagnostics(webviewLabel, true)
+      .then((errors) => {
+        queryClient.setQueryData(["preview", "diagnostics", webviewLabel], errors);
+      })
+      .catch(() => toast.error(strings.publish.diagnosticsUnavailable));
+  };
+
+  const capture = useMutation({
+    mutationFn: () => {
+      const rect = stageRef.current?.getBoundingClientRect();
+      if (!rect) {
+        throw new Error(strings.publish.captureFailed);
+      }
+      return api.previewCapture(
+        project.id,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+      );
+    },
+    onMutate: () => setCopyStatus(null),
+  });
+  const screenshot = capture.data;
+
+  async function copyCapture(pngBase64: string) {
+    try {
+      const bytes = Uint8Array.from(atob(pngBase64), (char) => char.charCodeAt(0));
+      const image = new Blob([bytes], { type: "image/png" });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("failed");
+    }
+  }
 
   const stop = useMutation({
     mutationFn: () => api.publishDevStop(project.id),
@@ -59,6 +115,7 @@ export function WebPreviewPane({
     const label = `web-preview-${project.id}-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 7)}`;
+    setWebviewLabel(label);
     let webview: Webview | null = null;
     let frame = 0;
     let visible = true;
@@ -138,9 +195,19 @@ export function WebPreviewPane({
       observer?.disconnect();
       modalObserver.disconnect();
       window.removeEventListener("resize", sync);
+      setWebviewLabel((current) => (current === label ? null : current));
       void webview?.close().catch(() => undefined);
     };
   }, [project.id, url, reloads]);
+
+  // Mobile mode swaps the native cursor inside the preview page for a
+  // simulated fingertip; the Rust side re-applies it after page loads.
+  useEffect(() => {
+    if (!webviewLabel) return;
+    void api
+      .previewTouchCursor(webviewLabel, mode === "mobile")
+      .catch(() => undefined);
+  }, [webviewLabel, mode]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -160,7 +227,7 @@ export function WebPreviewPane({
     <section
       aria-label={strings.publish.openWeb}
       className={`flex h-full min-w-0 shrink-0 flex-col overflow-hidden bg-background transition-[width] duration-300 ease-in-out motion-reduce:transition-none ${
-        mode === "mobile" ? "w-[min(480px,100%)]" : "w-full"
+        mode === "mobile" ? "w-[min(610px,100%)]" : "w-full"
       }`}
     >
       <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/60 pl-3 pr-2">
@@ -198,6 +265,40 @@ export function WebPreviewPane({
           {url}
         </span>
 
+        <WebCheckpoints
+          projectId={project.id}
+          compact
+          onRestored={() => setReloads((count) => count + 1)}
+        />
+        <Button
+          size="icon-sm"
+          variant={showDiagnostics ? "secondary" : "ghost"}
+          className="text-muted-foreground hover:text-foreground"
+          aria-label={strings.publish.diagnosticsTitle}
+          aria-pressed={showDiagnostics}
+          title={strings.publish.diagnosticsTitle}
+          onClick={() => setShowDiagnostics((current) => !current)}
+        >
+          <span className="relative flex">
+            <BugIcon />
+            {diagnosticErrors.length > 0 ? (
+              <span className="absolute -right-1.5 -top-1.5 grid min-w-3.5 place-items-center rounded-full bg-destructive px-1 text-[9px] font-medium leading-3.5 text-destructive-foreground">
+                {diagnosticErrors.length > 9 ? "9+" : diagnosticErrors.length}
+              </span>
+            ) : null}
+          </span>
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label={strings.publish.capture}
+          title={strings.publish.capture}
+          onClick={() => capture.mutate()}
+          disabled={capture.isPending}
+        >
+          <CameraIcon />
+        </Button>
         <Button
           size="icon-sm"
           variant="ghost"
@@ -230,6 +331,87 @@ export function WebPreviewPane({
           <XIcon />
         </Button>
       </header>
+
+      {capture.isError && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
+          <p className="min-w-0 flex-1 text-[11px] text-destructive" role="alert">
+            {toAppError(capture.error).message}
+          </p>
+          <Button size="icon-xs" variant="ghost" aria-label={strings.publish.captureDismiss} onClick={() => capture.reset()}>
+            <XIcon />
+          </Button>
+        </div>
+      )}
+      {screenshot && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
+          <p className="min-w-0 flex-1 text-[11px] text-muted-foreground" role="status">
+            {copyStatus === "copied" ? strings.publish.captureCopied
+              : copyStatus === "failed" ? strings.publish.captureCopyFailed
+              : strings.publish.captureSaved}
+          </p>
+          <Button size="xs" variant="outline" onClick={() => void copyCapture(screenshot.pngBase64)}>
+            {strings.publish.captureCopy}
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => void api.openProjectPath(project.id, screenshot.path).catch(notifyOpenError)}>
+            {strings.publish.captureOpen}
+          </Button>
+          <Button size="icon-xs" variant="ghost" aria-label={strings.publish.captureDismiss} onClick={() => capture.reset()}>
+            <XIcon />
+          </Button>
+        </div>
+      )}
+
+      {showDiagnostics ? (
+        <div className="max-h-44 shrink-0 overflow-auto border-b border-border bg-card/70 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-medium">
+              {strings.publish.diagnosticsTitle}
+              {diagnosticErrors.length > 0
+                ? ` · ${diagnosticErrors.length}`
+                : ""}
+            </p>
+            <div className="flex items-center gap-1">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={strings.publish.diagnosticsClear}
+                title={strings.publish.diagnosticsClear}
+                disabled={diagnosticErrors.length === 0}
+                onClick={() => void clearDiagnostics()}
+              >
+                <Trash2Icon />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={strings.common.close}
+                title={strings.common.close}
+                onClick={() => setShowDiagnostics(false)}
+              >
+                <XIcon />
+              </Button>
+            </div>
+          </div>
+          {diagnosticErrors.length === 0 ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {diagnostics.isError ? strings.publish.diagnosticsUnavailable : strings.publish.diagnosticsEmpty}
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-1 font-mono text-[10.5px] leading-relaxed">
+              {diagnosticErrors.slice().reverse().map((error, index) => (
+                <li
+                  key={`${index}-${error.slice(0, 24)}`}
+                  className="whitespace-pre-wrap break-words text-muted-foreground"
+                >
+                  {error}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       <div ref={stageRef} className="min-h-0 flex-1 bg-white" />
     </section>

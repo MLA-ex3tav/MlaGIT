@@ -14,6 +14,11 @@ export default defineConfig(() => ({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: {
+    // Tauri usa WebView2 (Chromium moderno): no hace falta transpilar a ES5.
+    target: "es2022",
+    reportCompressedSize: false,
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

@@ -10,13 +10,18 @@ export const queryKeys = {
 };
 
 export function useProjects() {
-  return useQuery({ queryKey: queryKeys.projects, queryFn: api.listProjects });
+  return useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: api.listProjects,
+    staleTime: 5 * 60_000,
+  });
 }
 
 export function useGithubConnection() {
   return useQuery({
     queryKey: queryKeys.github,
     queryFn: api.githubConnection,
+    staleTime: 60_000,
   });
 }
 
@@ -25,6 +30,7 @@ export function useDetections(projectId: string | null) {
     queryKey: queryKeys.detections(projectId ?? "none"),
     queryFn: () => api.detections(projectId as string),
     enabled: Boolean(projectId),
+    staleTime: 5 * 60_000,
   });
 }
 

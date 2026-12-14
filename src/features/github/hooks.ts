@@ -53,7 +53,7 @@ export function useRateLimit() {
   return useQuery({
     queryKey: githubKeys.rate,
     queryFn: api.githubRateLimit,
-    refetchInterval: 5000,
+    refetchInterval: 15_000,
     staleTime: 0,
     meta: { silent: true },
   });

@@ -9,6 +9,7 @@ pub mod providers;
 pub mod publish;
 pub mod secrets;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use tauri::Manager;
@@ -85,7 +86,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::providers::providers_test,
             commands::providers::providers_clear_token,
             commands::providers::providers_deploys,
+            commands::providers::providers_deploy_history,
             commands::providers::providers_deploy,
+            commands::providers::providers_cancel_deployment,
+            commands::operations::cancel_operation,
             commands::providers::providers_detect,
             commands::providers::providers_import_detected,
             commands::publish::publish_info,
@@ -93,6 +97,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_dev_run,
             commands::publish::publish_dev_stop,
             commands::publish::publish_web_preview,
+            commands::publish::preview_touch_cursor,
+            commands::web::web_preflight,
+            commands::web::project_env_report,
+            commands::web::project_env_compare,
+            commands::web::preview_diagnostics,
+            commands::web::preview_capture,
+            commands::checkpoints::web_checkpoints_list,
+            commands::checkpoints::web_checkpoint_save,
+            commands::checkpoints::web_checkpoint_restore,
             commands::publish::publish_build,
             commands::publish::publish_release_preview,
             commands::publish::publish_release,
@@ -106,6 +119,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::env::env_run,
             commands::env::env_stop,
             commands::env::env_log,
+            commands::env::env_dependencies,
+            commands::env::env_update_dependency,
+            commands::env::env_update_dependencies,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -147,6 +163,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::publish::EnvironmentCommands>()
         .typ::<domain::publish::EnvSessionStatus>()
         .typ::<domain::publish::BuildResult>()
+        .typ::<domain::publish::PreflightReport>()
+        .typ::<domain::publish::PreflightStep>()
+        .typ::<domain::publish::ProjectEnvReport>()
+        .typ::<domain::publish::EnvVariable>()
         .typ::<domain::publish::SigningCandidate>()
         .typ::<domain::publish::GeneratedSigning>()
         .typ::<domain::publish::LastVersion>()
@@ -169,11 +189,23 @@ pub fn run() {
         )
         .expect("failed to export typescript bindings");
 
+    let preview_mobile = Arc::new(AtomicBool::new(false));
+    let page_load_preview_mobile = Arc::clone(&preview_mobile);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(builder.invoke_handler())
+        .on_page_load(move |webview, payload| {
+            if webview.label().starts_with("web-preview-") {
+                let _ = webview.eval(commands::web::DIAGNOSTICS_INSTALL_SCRIPT);
+                if payload.event() == tauri::webview::PageLoadEvent::Finished
+                    && page_load_preview_mobile.load(Ordering::SeqCst) {
+                    let _ = webview.eval(commands::publish::TOUCH_CURSOR_SCRIPT);
+                }
+            }
+        })
         .setup(move |app| {
             let data_dir = app
                 .path()
@@ -191,11 +223,18 @@ pub fn run() {
             let secrets: Arc<dyn SecretStore> = Arc::new(KeyringStore::new());
             let github = GithubClient::new().expect("no se pudo crear el cliente de GitHub");
 
+            // Precalienta el runtime Node en segundo plano mientras WebView2
+            // carga la interfaz: el primer publish_info ya lo encuentra cacheado.
+            std::thread::spawn(|| {
+                let _ = crate::env::runtime::resolve_system_runtime("node");
+            });
+
             app.manage(AppState {
                 db,
                 secrets,
                 github,
                 allowlist: RwLock::new(allowlist),
+                preview_mobile,
             });
 
             builder.mount_events(app);

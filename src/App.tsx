@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import {
   QueryCache,
   QueryClient,
@@ -8,9 +8,9 @@ import {
 import { listen } from "@tauri-apps/api/event";
 
 import { AppLayout } from "@/app/layout";
+import { ErrorState, LoadingState } from "@/components/state";
 import { Toaster } from "@/components/ui/sonner";
 import { TopProgressBar } from "@/components/top-progress-bar";
-import { AddProjectDialog } from "@/features/projects/AddProjectDialog";
 import { EmptyState } from "@/features/projects/EmptyState";
 import { ProjectWorkspace } from "@/features/git/ProjectWorkspace";
 import {
@@ -19,9 +19,21 @@ import {
   useProjects,
 } from "@/features/projects/hooks";
 import { Sidebar } from "@/features/projects/Sidebar";
-import { SettingsPage } from "@/features/settings/SettingsPage";
 import { api, toAppError } from "@/lib/api";
 import { notifyErrorOnce } from "@/lib/notify";
+import { useTheme } from "@/lib/theme";
+
+// Los diálogos y los ajustes solo se descargan cuando se abren.
+const AddProjectDialog = lazy(() =>
+  import("@/features/projects/AddProjectDialog").then((module) => ({
+    default: module.AddProjectDialog,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("@/features/settings/SettingsPage").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -37,14 +49,42 @@ const queryClient = new QueryClient({
 
 function Shell() {
   const queryClient = useQueryClient();
-  const { data: projects = [], isLoading } = useProjects();
+  const { resolvedTheme } = useTheme();
+  const { data: projects = [], isLoading, isError, error, refetch } = useProjects();
   const { data: connection, refetch: refetchGithub } = useGithubConnection();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const selected = projects.find((project) => project.id === selectedId) ?? null;
+  const selected = projects.find((project) => project.id === selectedId) ?? projects[0];
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let cancelled = false;
+    // Se carga el API de ventana y se aplica el tema después del primer pintado
+    // para no competir con el arranque de React.
+    const apply = () => {
+      if (cancelled) return;
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow }) =>
+          getCurrentWindow().setTheme(resolvedTheme === "light" ? "light" : "dark"),
+        )
+        .catch(() => undefined);
+    };
+    const idle =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(apply, { timeout: 800 })
+        : window.setTimeout(apply, 0);
+    return () => {
+      cancelled = true;
+      if (typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idle);
+      } else {
+        window.clearTimeout(idle);
+      }
+    };
+  }, [resolvedTheme]);
 
   useEffect(() => {
     if (projects.length === 0) {
@@ -94,7 +134,7 @@ function Shell() {
         sidebar={
           <Sidebar
             projects={projects}
-            selectedId={selectedId}
+            selectedId={selected?.id ?? null}
             loading={isLoading}
             onSelect={handleSelect}
             onAdd={() => setAddOpen(true)}
@@ -108,28 +148,44 @@ function Shell() {
             project={selected}
             onRemoved={() => setSelectedId(null)}
           />
+        ) : isLoading ? (
+          <div className="grid h-full place-items-center">
+            <LoadingState />
+          </div>
+        ) : isError ? (
+          <div className="grid h-full place-items-center">
+            <ErrorState error={error} onRetry={() => void refetch()} />
+          </div>
         ) : (
           <EmptyState onAdd={() => setAddOpen(true)} />
         )}
       </AppLayout>
 
-      <AddProjectDialog
-        open={addOpen}
-        onOpenChange={setAddOpen}
-        onAdded={(project) => {
-          setSelectedId(project.id);
-          void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-        }}
-      />
+      {addOpen ? (
+        <Suspense fallback={null}>
+          <AddProjectDialog
+            open
+            onOpenChange={setAddOpen}
+            onAdded={(project) => {
+              setSelectedId(project.id);
+              void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+            }}
+          />
+        </Suspense>
+      ) : null}
 
-      <SettingsPage
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        connection={connection ?? null}
-        onChanged={() => void refetchGithub()}
-      />
+      {settingsOpen ? (
+        <Suspense fallback={null}>
+          <SettingsPage
+            open
+            onOpenChange={setSettingsOpen}
+            connection={connection ?? null}
+            onChanged={() => void refetchGithub()}
+          />
+        </Suspense>
+      ) : null}
 
-      <Toaster theme="dark" position="bottom-right" />
+      <Toaster position="bottom-right" />
     </>
   );
 }

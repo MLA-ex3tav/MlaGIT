@@ -168,6 +168,14 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         web_framework || (!native && (!web_providers.is_empty() || web_config));
     let builds = compiled_builds(project_path);
     let compiled = builds.first();
+    let requires_signing = tauri_requires_signing(project_path);
+    // Las claves de firma solo importan en proyectos Tauri: evitar recorrer
+    // directorios y leer archivos en webs/Electron/móvil.
+    let signing_candidates = if requires_signing || framework.id == "tauri" {
+        signing_candidates(project_path)
+    } else {
+        Vec::new()
+    };
 
     BuildInfo {
         version: package
@@ -182,9 +190,9 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         dev_url,
         is_web,
         web_providers,
-        requires_signing: tauri_requires_signing(project_path),
+        requires_signing,
         signing_configured: false,
-        signing_candidates: signing_candidates(project_path),
+        signing_candidates,
         last_compiled_version: compiled.as_ref().map(|build| build.version.clone()),
         last_compiled_at: compiled.as_ref().and_then(|build| build.built_at.clone()),
         last_compiled_dir: compiled
@@ -1066,6 +1074,36 @@ fn first_script(package: &PackageJson, candidates: &[&str]) -> Option<String> {
         .iter()
         .find(|script| package.scripts.contains_key(**script))
         .map(|script| (*script).to_string())
+}
+
+/// Typecheck and lint commands worth running before a web deploy.
+pub fn extra_checks(project_path: &Path) -> Vec<(String, String)> {
+    let Some(package) = read_package_json(project_path) else {
+        return Vec::new();
+    };
+    let package_manager = package_manager(project_path);
+    let mut checks = Vec::new();
+
+    if let Some(script) = first_script(&package, &["typecheck", "type-check"]) {
+        checks.push((
+            "Tipos".to_string(),
+            format!("{package_manager} run {script}"),
+        ));
+    } else if project_path.join("tsconfig.json").is_file() {
+        let command = match package_manager {
+            "pnpm" => "pnpm exec tsc --noEmit",
+            "yarn" => "yarn tsc --noEmit",
+            "bun" => "bunx tsc --noEmit",
+            _ => "npx tsc --noEmit",
+        };
+        checks.push(("Tipos".to_string(), command.to_string()));
+    }
+
+    if let Some(script) = first_script(&package, &["lint"]) {
+        checks.push(("Lint".to_string(), format!("{package_manager} run {script}")));
+    }
+
+    checks
 }
 
 fn flutter_build(project_path: &Path) -> Option<String> {
@@ -2430,6 +2468,29 @@ mod tests {
         let exclude =
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("MlaGIT/").count(), 1);
+    }
+
+    #[test]
+    fn skips_signing_key_scan_for_non_tauri_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("demo.key"), "private").unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            package_with(r#""vite":"1""#, "", r#""build":"vite build""#),
+        )
+        .unwrap();
+
+        let web = detect(dir.path(), &[]);
+        assert!(!web.requires_signing);
+        assert!(web.signing_candidates.is_empty());
+
+        std::fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
+        std::fs::write(dir.path().join("src-tauri/tauri.conf.json"), "{}").unwrap();
+        let tauri = detect(dir.path(), &[]);
+        assert!(tauri
+            .signing_candidates
+            .iter()
+            .any(|candidate| candidate.path.ends_with("demo.key")));
     }
 
     #[test]

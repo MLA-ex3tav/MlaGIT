@@ -2,9 +2,35 @@
 <html lang="es" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1c1c1c" />
     <title>MlaGIT</title>
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+        background: #1c1c1c;
+      }
+      html.light,
+      html.light body,
+      html.light #root {
+        background: #e9ede7;
+      }
+    </style>
+    <script>
+      try {
+        if (localStorage.getItem("mlagit-theme") === "light") {
+          document.documentElement.classList.remove("dark");
+          document.documentElement.classList.add("light");
+          document.documentElement.style.colorScheme = "light";
+        }
+      } catch {
+        // Sin almacenamiento se mantiene el tema oscuro por defecto.
+      }
+    </script>
   </head>
 
   <body>

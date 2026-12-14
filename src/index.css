@@ -1,9 +1,25 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/newsreader";
-@import "@fontsource-variable/geist-mono";
+
+/* Solo el subset latino: cubre español y evita cargar cirílico/vietnamita. */
+@font-face {
+  font-family: "Instrument Sans Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url("./assets/fonts/instrument-sans-latin-wght-normal.woff2")
+    format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Geist Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./assets/fonts/geist-mono-latin-wght-normal.woff2")
+    format("woff2-variations");
+}
 
 @keyframes mlagit-progress {
   0% {
@@ -28,8 +44,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-    --font-heading: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
+    --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-heading: var(--font-sans);
     --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -113,39 +129,39 @@
 }
 
 .dark {
-    --background: #0e1416;
-    --foreground: #e8e3d7;
-    --card: #131c1f;
-    --card-foreground: #e8e3d7;
-    --popover: #172226;
+    --background: #1c1c1c;
+    --foreground: #e6e2d8;
+    --card: #242424;
+    --card-foreground: #e6e2d8;
+    --popover: #282828;
     --popover-foreground: #ece7dc;
-    --primary: #e8e3d7;
-    --primary-foreground: #121a1c;
-    --secondary: #1a2529;
+    --primary: #e6e2d8;
+    --primary-foreground: #1c1c1c;
+    --secondary: #2a2a2a;
     --secondary-foreground: #ded9cd;
-    --muted: #162024;
-    --muted-foreground: #93a1a2;
-    --accent: #1f2c30;
+    --muted: #222222;
+    --muted-foreground: #a3a19b;
+    --accent: #2f2f2f;
     --accent-foreground: #f0ebdf;
     --destructive: #e06a5d;
     --success: #79b892;
     --warning: #e0b25c;
     --info: #7aa9d8;
-    --border: #29373b;
-    --input: #334247;
+    --border: #262626;
+    --input: #3a3a3a;
     --ring: #d8ab63;
     --chart-1: #d8ab63;
     --chart-2: #79b892;
     --chart-3: #7aa9d8;
     --chart-4: #e06a5d;
-    --chart-5: #93a1a2;
-    --sidebar: #111a1d;
+    --chart-5: #a3a19b;
+    --sidebar: #202020;
     --sidebar-foreground: #dcd7cb;
     --sidebar-primary: #d8ab63;
     --sidebar-primary-foreground: #191208;
-    --sidebar-accent: #1b272b;
+    --sidebar-accent: #2b2b2b;
     --sidebar-accent-foreground: #f2ede1;
-    --sidebar-border: #243236;
+    --sidebar-border: #262626;
     --sidebar-ring: #d8ab63;
 }
 
@@ -162,7 +178,6 @@
 
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "cv11", "ss01";
     text-rendering: optimizeLegibility;
   }
 
@@ -196,8 +211,8 @@
   h2,
   h3 {
     font-family: var(--font-heading);
-    font-weight: 400;
-    letter-spacing: -0.012em;
+    font-weight: 600;
+    letter-spacing: -0.02em;
   }
 
   a {

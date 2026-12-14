@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -33,6 +40,7 @@ import { api, toAppError } from "@/lib/api";
 import { notifyOpenError } from "@/lib/notify";
 import type {
   BuildResult,
+  OperationKind,
   Project,
   ProviderDeployResult,
   ProviderId,
@@ -45,9 +53,31 @@ import { strings } from "@/lib/strings";
 import { bumpVersion, cleanVersion, isVersionNewer } from "@/lib/version";
 import { cn } from "@/lib/utils";
 
+import { useAfterPaint } from "@/lib/use-after-paint";
+
 import { EnvironmentBadge, EnvironmentDisclosure } from "./EnvironmentSection";
 import { useDevStatus, useLastVersion, usePublishInfo } from "./hooks";
 import { usePreviewStore } from "./preview-store";
+import { WebCheckpoints } from "./WebCheckpoints";
+
+// Dependencias y herramientas web se montan tras el primer pintado y en su
+// propio chunk: no retrasan el arranque ni ejecutan consultas al abrir.
+const DependenciesPanel = lazy(() =>
+  import("./DependenciesPanel").then((module) => ({
+    default: module.DependenciesPanel,
+  })),
+);
+const WebDeployHistory = lazy(() =>
+  import("./WebTools").then((module) => ({
+    default: module.WebDeployHistory,
+  })),
+);
+const WebPreflight = lazy(() =>
+  import("./WebTools").then((module) => ({ default: module.WebPreflight })),
+);
+const WebEnvAudit = lazy(() =>
+  import("./WebTools").then((module) => ({ default: module.WebEnvAudit })),
+);
 
 function InlineLink({
   children,
@@ -108,6 +138,7 @@ export function PublishPanel({ project }: { project: Project }) {
   const info = usePublishInfo(project.id);
   const last = useLastVersion(project.id);
   const dev = useDevStatus(project.id);
+  const afterPaint = useAfterPaint();
   const initialized = useRef(false);
 
   const [version, setVersion] = useState("");
@@ -266,6 +297,15 @@ export function PublishPanel({ project }: { project: Project }) {
     onError: (error) => toast.error(toAppError(error).message),
   });
 
+  const cancel = useMutation({
+    mutationFn: (kind: OperationKind) => api.cancelOperation(project.id, kind),
+    meta: { silent: true },
+    onSuccess: (canceled) => {
+      if (!canceled) toast.info(strings.publish.operationFinished);
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
   const publishRelease = useMutation({
     mutationFn: (tag: string) => api.publishRelease(project.id, tag),
     meta: { silent: true },
@@ -277,6 +317,8 @@ export function PublishPanel({ project }: { project: Project }) {
           ? `${strings.publish.released} · ${created.uploaded.length} archivos subidos`
           : strings.publish.released,
       );
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: ["publish", project.id],
       });
@@ -285,7 +327,11 @@ export function PublishPanel({ project }: { project: Project }) {
         queryKey: ["git", project.id],
       });
     },
-    onError: (error) => toast.error(toAppError(error).message),
+    onError: (error) => {
+      const parsed = toAppError(error);
+      if (parsed.code === "OPERATION_CANCELED") toast.info(strings.publish.uploadCanceled);
+      else toast.error(parsed.message);
+    },
   });
 
   const previewRelease = useMutation({
@@ -316,6 +362,7 @@ export function PublishPanel({ project }: { project: Project }) {
     mutationFn: (providerId: ProviderId) =>
       api.providersDeploy(project.id, providerId),
     meta: { silent: true },
+    onMutate: () => setDeployResult(null),
     onSuccess: (result) => {
       setDeployResult(result);
       if (result.triggered) {
@@ -324,11 +371,20 @@ export function PublishPanel({ project }: { project: Project }) {
         toast.info(result.message);
         if (result.url) void openUrl(result.url);
       }
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: ["providers", "deploys", project.id],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["providers", "history", project.id],
+      });
     },
-    onError: (error) => toast.error(toAppError(error).message),
+    onError: (error) => {
+      const parsed = toAppError(error);
+      if (parsed.code === "OPERATION_CANCELED") toast.info(strings.publish.deployRequestCanceled);
+      else toast.error(parsed.message);
+    },
   });
 
   const saveSigning = useMutation({
@@ -445,14 +501,20 @@ export function PublishPanel({ project }: { project: Project }) {
     ? ` v${cleanVersion(buildAndPublish.variables) ?? buildAndPublish.variables}`
     : versionLabel;
   const busy =
+    cancel.isPending ||
     build.isPending ||
     buildAndPublish.isPending ||
     publishRelease.isPending ||
     previewRelease.isPending;
   const canBuild = Boolean(info.data?.buildCommand);
   const signingRequired = Boolean(info.data?.requiresSigning);
+  // Only desktop shells can be launched and tested in place; web previews use
+  // "Ver web" and mobile targets need a device/emulator.
+  const canTestApp =
+    Boolean(info.data?.devCommand) &&
+    ["tauri", "electron"].includes(info.data?.kind ?? "");
 
-  const devButton = info.data?.devCommand ? (
+  const devButton = canTestApp ? (
     dev.data?.running ? (
       <Button
         size="lg"
@@ -469,7 +531,7 @@ export function PublishPanel({ project }: { project: Project }) {
         size="lg"
         variant="outline"
         className="w-32 justify-center"
-        title={info.data.devCommand}
+        title={info.data?.devCommand ?? undefined}
         onClick={() => devStart.mutate()}
         disabled={devStart.isPending}
       >
@@ -565,7 +627,14 @@ export function PublishPanel({ project }: { project: Project }) {
         <TaskProgress label={strings.publish.preparingFiles} />
       ) : null}
       {publishRelease.isPending ? (
-        <TaskProgress label={`${strings.publish.publishing} ${publishingTag}`} />
+        <TaskProgress
+          label={`${strings.publish.publishing} ${publishingTag}`}
+          cancel={{
+            label: cancel.isPending ? strings.publish.canceling : strings.publish.cancelUpload,
+            onClick: () => cancel.mutate("uploadRelease"),
+            pending: cancel.isPending,
+          }}
+        />
       ) : null}
     </div>
   );
@@ -655,24 +724,35 @@ export function PublishPanel({ project }: { project: Project }) {
 
       {isWeb ? (
         <div className="mt-4 space-y-3">
-          {devButton || info.data?.devUrl ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {devButton}
-              {info.data?.devUrl ? (
-                <Button
-                  size="lg"
-                  onClick={() => webPreview.mutate()}
-                  disabled={webPreview.isPending}
-                  title={info.data.devUrl}
-                >
-                  <GlobeIcon aria-hidden="true" />
-                  {webPreview.isPending
-                    ? strings.publish.openingWeb
-                    : strings.publish.openWeb}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <WebCheckpoints projectId={project.id} />
+            {devButton}
+            {info.data?.devUrl ? (
+              <Button
+                size="lg"
+                onClick={() => webPreview.mutate()}
+                disabled={webPreview.isPending}
+                title={info.data.devUrl}
+              >
+                <GlobeIcon aria-hidden="true" />
+                {webPreview.isPending
+                  ? strings.publish.openingWeb
+                  : strings.publish.openWeb}
+              </Button>
+            ) : null}
+            {info.data?.webProviders.map((providerId) => (
+              <Button
+                key={providerId}
+                size="lg"
+                className="gap-2"
+                onClick={() => deploy.mutate(providerId)}
+                disabled={deploy.isPending || cancel.isPending}
+              >
+                <ProviderIcon provider={providerId} className="size-3.5" />
+                {strings.publish.deployIn} {providerLabels[providerId]}
+              </Button>
+            ))}
+          </div>
 
           {devNote}
 
@@ -687,28 +767,24 @@ export function PublishPanel({ project }: { project: Project }) {
             <p className="text-[12.5px] text-muted-foreground">
               {strings.publish.noWebProvider}
             </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {info.data?.webProviders.map((providerId) => (
-                <Button
-                  key={providerId}
-                  size="lg"
-                  className="gap-2"
-                  onClick={() => deploy.mutate(providerId)}
-                  disabled={deploy.isPending}
-                >
-                  <ProviderIcon provider={providerId} className="size-3.5" />
-                  {strings.publish.deployIn} {providerLabels[providerId]}
-                </Button>
-              ))}
-            </div>
-          )}
+          ) : null}
+
+          {info.data?.webProviders.includes("vercel") ? (
+            <p className="break-all text-xs text-muted-foreground" title={project.path}>
+              {strings.publish.vercelSource} <span className="font-mono">{project.path}</span>
+            </p>
+          ) : null}
 
           {deploy.isPending ? (
             <TaskProgress
               label={`${strings.publish.deploying} ${
                 deploy.variables ? providerLabels[deploy.variables] : ""
               }`.trim()}
+              cancel={{
+                label: cancel.isPending ? strings.publish.canceling : strings.publish.cancelDeploy,
+                onClick: () => cancel.mutate("triggerDeploy"),
+                pending: cancel.isPending,
+              }}
             />
           ) : null}
 
@@ -727,6 +803,16 @@ export function PublishPanel({ project }: { project: Project }) {
               ) : null}
             </p>
           ) : null}
+
+          <div className="space-y-3 border-t border-border/60 pt-3">
+            {afterPaint ? (
+              <Suspense fallback={null}>
+                <WebDeployHistory projectId={project.id} watchUntil={deploy.submittedAt + 45_000} />
+                <WebPreflight projectId={project.id} />
+                <WebEnvAudit projectId={project.id} />
+              </Suspense>
+            ) : null}
+          </div>
         </div>
       ) : (
         <div className="mt-4 space-y-3">
@@ -1200,6 +1286,11 @@ export function PublishPanel({ project }: { project: Project }) {
         env={info.data?.environment}
         dev={dev.data}
       />
+      {afterPaint ? (
+        <Suspense fallback={null}>
+          <DependenciesPanel projectId={project.id} busy={busy || deploy.isPending || Boolean(dev.data?.running)} />
+        </Suspense>
+      ) : null}
 
       <Dialog
         open={pendingBuild !== null}
