@@ -59,7 +59,10 @@ export const commands = {
 	providersTest: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_test", { providerId }, options),
 	providersClearToken: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("providers_clear_token", { providerId }, options),
 	providersDeploys: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeployCard_Serialize[]>("providers_deploys", { projectId }, options),
+	providersDeployHistory: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeployCard_Serialize[]>("providers_deploy_history", { projectId }, options),
 	providersDeploy: (projectId: string, providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderDeployResult_Serialize>("providers_deploy", { projectId, providerId }, options),
+	providersCancelDeployment: (projectId: string, providerId: string, deploymentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("providers_cancel_deployment", { projectId, providerId, deploymentId }, options),
+	cancelOperation: (projectId: string, kind: OperationKind, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_operation", { projectId, kind }, options),
 	providersDetect: (options?: InvokeOptions) => __TAURI_INVOKE<DetectedCredential[]>("providers_detect", undefined, options),
 	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
 	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
@@ -67,6 +70,37 @@ export const commands = {
 	publishDevRun: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_run", { projectId }, options),
 	publishDevStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("publish_dev_stop", { projectId }, options),
 	publishWebPreview: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebPreview>("publish_web_preview", { projectId }, options),
+	/**
+	 *  Turns the simulated-finger cursor on/off in the preview webview. Only ever
+	 *  evaluates the fixed scripts above, never caller-provided JavaScript.
+	 */
+	previewTouchCursor: (label: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("preview_touch_cursor", { label, enabled }, options),
+	/**
+	 *  Runs the detected build plus typecheck/lint scripts, and reports the state
+	 *  of the worktree so the web panel can warn before a deploy.
+	 */
+	webPreflight: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport_Serialize>("web_preflight", { projectId }, options),
+	/**
+	 *  Local environment audit: which `.env*` files exist, which keys they define
+	 *  (values always masked), and which keys from the example file are missing.
+	 */
+	projectEnvReport: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectEnvReport>("project_env_report", { projectId }, options),
+	/**  Compares local and production key names only. Provider values never reach the UI. */
+	projectEnvCompare: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderEnvComparison_Serialize[]>("project_env_compare", { projectId }, options),
+	/**  Reads the errors collected in the preview page. `clear` empties them first. */
+	previewDiagnostics: (label: string, clear: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("preview_diagnostics", { label, clear }, options),
+	/**
+	 *  Captures the visible preview area (the stage) to a PNG inside the project.
+	 *  Coordinates arrive in logical pixels relative to the webview viewport.
+	 */
+	previewCapture: (projectId: string, x: number | null, y: number | null, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PreviewCapture>("preview_capture", { projectId, x, y, width, height }, options),
+	terminalOpen: (projectId: string, cols: number, rows: number, options?: InvokeOptions) => __TAURI_INVOKE<TerminalSessionInfo>("terminal_open", { projectId, cols, rows }, options),
+	terminalWrite: (projectId: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("terminal_write", { projectId, data }, options),
+	terminalResize: (projectId: string, cols: number, rows: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("terminal_resize", { projectId, cols, rows }, options),
+	terminalClose: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("terminal_close", { projectId }, options),
+	webCheckpointsList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebCheckpoint[]>("web_checkpoints_list", { projectId }, options),
+	webCheckpointSave: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebCheckpoint>("web_checkpoint_save", { projectId }, options),
+	webCheckpointRestore: (projectId: string, checkpointId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("web_checkpoint_restore", { projectId, checkpointId }, options),
 	publishBuild: (projectId: string, version: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version }, options),
 	publishReleasePreview: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePreview_Serialize>("publish_release_preview", { projectId, version }, options),
 	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
@@ -84,6 +118,15 @@ export const commands = {
 	envRun: (projectId: string, action: string, options?: InvokeOptions) => __TAURI_INVOKE<EnvSessionStatus_Serialize>("env_run", { projectId, action }, options),
 	envStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("env_stop", { projectId }, options),
 	envLog: (projectId: string, action: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("env_log", { projectId, action }, options),
+	envDependencies: (projectId: string, checkUpdates: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DependencyReport_Serialize>("env_dependencies", { projectId, checkUpdates }, options),
+	envUpdateDependency: (projectId: string, packageName: string, target: string, changeRange: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DependencyReport_Serialize>("env_update_dependency", { projectId, packageName, target, changeRange }, options),
+	envUpdateDependencies: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DependencyReport_Serialize>("env_update_dependencies", { projectId }, options),
+	wirelessStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_status", { projectId }, options),
+	wirelessPair: (projectId: string, address: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_pair", { projectId, address, code }, options),
+	wirelessConnect: (projectId: string, address: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_connect", { projectId, address }, options),
+	wirelessDisconnect: (projectId: string, serial: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_disconnect", { projectId, serial }, options),
+	wirelessRun: (projectId: string, serial: string | null, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_run", { projectId, serial }, options),
+	wirelessStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_stop", { projectId }, options),
 };
 
 /* Types */
@@ -279,6 +322,62 @@ export type CreateRelease_Serialize = {
 	draft: boolean,
 };
 
+export type DependencyProgressItem = DependencyProgressItem_Serialize | DependencyProgressItem_Deserialize;
+
+export type DependencyProgressItem_Deserialize = {
+	name: string,
+	version: string,
+	status: string,
+	percent: number,
+	detail?: string | null,
+};
+
+export type DependencyProgressItem_Serialize = {
+	name: string,
+	version: string,
+	status: string,
+	percent: number,
+	detail: string | null,
+};
+
+export type DependencyReport = DependencyReport_Serialize | DependencyReport_Deserialize;
+
+export type DependencyReport_Deserialize = {
+	manager?: string | null,
+	entries: ProjectDependency_Deserialize[],
+	checked: boolean,
+	checkError?: string | null,
+};
+
+export type DependencyReport_Serialize = {
+	manager: string | null,
+	entries: ProjectDependency_Serialize[],
+	checked: boolean,
+	checkError: string | null,
+};
+
+export type DependencyUpdateProgress = DependencyUpdateProgress_Serialize | DependencyUpdateProgress_Deserialize;
+
+export type DependencyUpdateProgress_Deserialize = {
+	projectId: string,
+	percent: number,
+	phase: string,
+	total: number,
+	completed: number,
+	currentPackage?: string | null,
+	items: DependencyProgressItem_Deserialize[],
+};
+
+export type DependencyUpdateProgress_Serialize = {
+	projectId: string,
+	percent: number,
+	phase: string,
+	total: number,
+	completed: number,
+	currentPackage: string | null,
+	items: DependencyProgressItem_Serialize[],
+};
+
 export type DeployCard = DeployCard_Serialize | DeployCard_Deserialize;
 
 export type DeployCard_Deserialize = {
@@ -287,6 +386,7 @@ export type DeployCard_Deserialize = {
 	webUrl?: string | null,
 	state: DeployState,
 	deployUrl?: string | null,
+	cancelId?: string | null,
 	commitSha?: string | null,
 	commitMessage?: string | null,
 	createdAt?: string | null,
@@ -301,6 +401,7 @@ export type DeployCard_Serialize = {
 	webUrl: string | null,
 	state: DeployState,
 	deployUrl: string | null,
+	cancelId?: string,
 	commitSha: string | null,
 	commitMessage: string | null,
 	createdAt: string | null,
@@ -417,6 +518,12 @@ export type EnvSessionStatus_Serialize = {
 	runtimeVersion: string | null,
 };
 
+export type EnvVariable = {
+	key: string,
+	source: string,
+	masked: string,
+};
+
 export type EnvironmentCommands = EnvironmentCommands_Serialize | EnvironmentCommands_Deserialize;
 
 export type EnvironmentCommands_Deserialize = {
@@ -467,7 +574,7 @@ export type EnvironmentInfo_Serialize = {
  *  Stable, language-agnostic error codes. The frontend switches on these,
  *  never on the human-readable message.
  */
-export type ErrorCode = "GIT_DETACHED" | "GIT_CONFLICT" | "GIT_AUTH" | "GIT_DIRTY_WORKTREE" | "GIT_NOT_REPO" | "AUTH_MISSING" | "AUTH_INVALID" | "RATE_LIMITED" | "NETWORK" | "NOT_FOUND" | "PROJECT_NOT_ALLOWED" | "PROVIDER_RESOLVE_FAILED" | "PROVIDER_UNSUPPORTED" | "IO" | "CONFIG" | "INTERNAL";
+export type ErrorCode = "OPERATION_CANCELED" | "GIT_DETACHED" | "GIT_CONFLICT" | "GIT_AUTH" | "GIT_DIRTY_WORKTREE" | "GIT_NOT_REPO" | "AUTH_MISSING" | "AUTH_INVALID" | "RATE_LIMITED" | "NETWORK" | "NOT_FOUND" | "PROJECT_NOT_ALLOWED" | "PROVIDER_RESOLVE_FAILED" | "PROVIDER_UNSUPPORTED" | "IO" | "CONFIG" | "INTERNAL";
 
 export type FileChange = FileChange_Serialize | FileChange_Deserialize;
 
@@ -552,10 +659,62 @@ export type LastVersion_Serialize = {
 	url: string | null,
 };
 
+export type MdnsService = {
+	name: string,
+	service: string,
+	address: string,
+	port: number,
+};
+
 export type MergeResult = {
 	outcome: SyncOutcome,
 	conflicts: string[],
 	message: string,
+};
+
+export type OperationKind = "uploadRelease" | "triggerDeploy";
+
+export type PreflightReport = PreflightReport_Serialize | PreflightReport_Deserialize;
+
+export type PreflightReport_Deserialize = {
+	ok: boolean,
+	clean: boolean,
+	branch?: string | null,
+	ahead: number,
+	behind: number,
+	steps: PreflightStep_Deserialize[],
+};
+
+export type PreflightReport_Serialize = {
+	ok: boolean,
+	clean: boolean,
+	branch: string | null,
+	ahead: number,
+	behind: number,
+	steps: PreflightStep_Serialize[],
+};
+
+export type PreflightStep = PreflightStep_Serialize | PreflightStep_Deserialize;
+
+export type PreflightStep_Deserialize = {
+	name: string,
+	command?: string | null,
+	ok: boolean,
+	durationMs: number,
+	output: string,
+};
+
+export type PreflightStep_Serialize = {
+	name: string,
+	command: string | null,
+	ok: boolean,
+	durationMs: number,
+	output: string,
+};
+
+export type PreviewCapture = {
+	path: string,
+	pngBase64: string,
 };
 
 /**  A project registered in the app. Path is always canonical. */
@@ -571,6 +730,37 @@ export type ProjectAdded_Deserialize = {
 export type ProjectAdded_Serialize = {
 	project: Project_Serialize,
 	detections: Detection_Serialize[],
+};
+
+export type ProjectDependency = ProjectDependency_Serialize | ProjectDependency_Deserialize;
+
+export type ProjectDependency_Deserialize = {
+	name: string,
+	manifest: string,
+	group: string,
+	declared: string,
+	current?: string | null,
+	compatible?: string | null,
+	latest?: string | null,
+	updateSupported: boolean,
+};
+
+export type ProjectDependency_Serialize = {
+	name: string,
+	manifest: string,
+	group: string,
+	declared: string,
+	current: string | null,
+	compatible: string | null,
+	latest: string | null,
+	updateSupported: boolean,
+};
+
+export type ProjectEnvReport = {
+	files: string[],
+	variables: EnvVariable[],
+	missing: string[],
+	extra: string[],
 };
 
 /**  A project registered in the app. Path is always canonical. */
@@ -615,6 +805,22 @@ export type ProviderDeployResult_Serialize = {
 	url: string | null,
 };
 
+export type ProviderEnvComparison = ProviderEnvComparison_Serialize | ProviderEnvComparison_Deserialize;
+
+export type ProviderEnvComparison_Deserialize = {
+	provider: ProviderId,
+	onlyLocal: string[],
+	onlyRemote: string[],
+	error?: string | null,
+};
+
+export type ProviderEnvComparison_Serialize = {
+	provider: ProviderId,
+	onlyLocal: string[],
+	onlyRemote: string[],
+	error: string | null,
+};
+
 export type ProviderHealth = ProviderHealth_Serialize | ProviderHealth_Deserialize;
 
 export type ProviderHealth_Deserialize = {
@@ -647,6 +853,24 @@ export type ProviderInfo_Serialize = {
 	enabled: boolean,
 	hasToken: boolean,
 	accountLabel: string | null,
+};
+
+export type PublishProgress = PublishProgress_Serialize | PublishProgress_Deserialize;
+
+export type PublishProgress_Deserialize = {
+	projectId: string,
+	kind: string,
+	percent: number,
+	stage: string,
+	detail?: string | null,
+};
+
+export type PublishProgress_Serialize = {
+	projectId: string,
+	kind: string,
+	percent: number,
+	stage: string,
+	detail: string | null,
 };
 
 export type PublishedRelease = PublishedRelease_Serialize | PublishedRelease_Deserialize;
@@ -772,6 +996,11 @@ export type SigningCandidate_Serialize = {
 
 export type SyncOutcome = "up-to-date" | "fast-forward" | "merged" | "conflicted";
 
+export type TerminalSessionInfo = {
+	/**  Recent output encoded as base64, replayed when attaching to a session. */
+	buffer: string,
+};
+
 export type UpdateSimulation = UpdateSimulation_Serialize | UpdateSimulation_Deserialize;
 
 export type UpdateSimulation_Deserialize = {
@@ -812,8 +1041,74 @@ export type UpdateSimulation_Serialize = {
 	error: string | null,
 };
 
+export type WebCheckpoint = {
+	id: string,
+	createdAt: string,
+	automatic: boolean,
+};
+
 export type WebPreview = {
 	url: string,
+};
+
+export type WirelessDevice = WirelessDevice_Serialize | WirelessDevice_Deserialize;
+
+export type WirelessDevice_Deserialize = {
+	serial: string,
+	state: string,
+	model?: string | null,
+	wireless: boolean,
+};
+
+export type WirelessDevice_Serialize = {
+	serial: string,
+	state: string,
+	model: string | null,
+	wireless: boolean,
+};
+
+export type WirelessSessionStatus = WirelessSessionStatus_Serialize | WirelessSessionStatus_Deserialize;
+
+export type WirelessSessionStatus_Deserialize = {
+	running: boolean,
+	mode?: string | null,
+	device?: string | null,
+	url?: string | null,
+	logPath?: string | null,
+	detail?: string | null,
+	pid?: number | null,
+};
+
+export type WirelessSessionStatus_Serialize = {
+	running: boolean,
+	mode: string | null,
+	device: string | null,
+	url: string | null,
+	logPath: string | null,
+	detail: string | null,
+	pid: number | null,
+};
+
+export type WirelessStatus = WirelessStatus_Serialize | WirelessStatus_Deserialize;
+
+export type WirelessStatus_Deserialize = {
+	adbAvailable: boolean,
+	adbPath?: string | null,
+	devices: WirelessDevice_Deserialize[],
+	pairingServices: MdnsService[],
+	connectServices: MdnsService[],
+	lanIp?: string | null,
+	session: WirelessSessionStatus_Deserialize,
+};
+
+export type WirelessStatus_Serialize = {
+	adbAvailable: boolean,
+	adbPath: string | null,
+	devices: WirelessDevice_Serialize[],
+	pairingServices: MdnsService[],
+	connectServices: MdnsService[],
+	lanIp: string | null,
+	session: WirelessSessionStatus_Serialize,
 };
 
 export type WorkflowRun = WorkflowRun_Serialize | WorkflowRun_Deserialize;

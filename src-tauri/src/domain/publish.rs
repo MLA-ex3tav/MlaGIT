@@ -43,6 +43,48 @@ pub struct EnvSessionStatus {
     pub runtime_version: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WirelessDevice {
+    pub serial: String,
+    pub state: String,
+    pub model: Option<String>,
+    pub wireless: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MdnsService {
+    pub name: String,
+    pub service: String,
+    pub address: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WirelessSessionStatus {
+    pub running: bool,
+    pub mode: Option<String>,
+    pub device: Option<String>,
+    pub url: Option<String>,
+    pub log_path: Option<String>,
+    pub detail: Option<String>,
+    pub pid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WirelessStatus {
+    pub adb_available: bool,
+    pub adb_path: Option<String>,
+    pub devices: Vec<WirelessDevice>,
+    pub pairing_services: Vec<MdnsService>,
+    pub connect_services: Vec<MdnsService>,
+    pub lan_ip: Option<String>,
+    pub session: WirelessSessionStatus,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInfo {
@@ -147,6 +189,60 @@ pub struct ProviderDeployResult {
     pub url: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightStep {
+    pub name: String,
+    pub command: Option<String>,
+    pub ok: bool,
+    pub duration_ms: u32,
+    pub output: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightReport {
+    pub ok: bool,
+    pub clean: bool,
+    pub branch: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub steps: Vec<PreflightStep>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvVariable {
+    pub key: String,
+    pub source: String,
+    pub masked: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectEnvReport {
+    pub files: Vec<String>,
+    pub variables: Vec<EnvVariable>,
+    pub missing: Vec<String>,
+    pub extra: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderEnvComparison {
+    pub provider: ProviderId,
+    pub only_local: Vec<String>,
+    pub only_remote: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewCapture {
+    pub path: String,
+    pub png_base64: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LastVersion {
@@ -174,4 +270,14 @@ pub struct UpdateSimulation {
     pub signature_valid: bool,
     pub notes: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishProgress {
+    pub project_id: String,
+    pub kind: String,
+    pub percent: u8,
+    pub stage: String,
+    pub detail: Option<String>,
 }

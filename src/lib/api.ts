@@ -12,6 +12,7 @@ import type {
   DetectedCredential,
   DetectedGithubToken,
   Detection,
+  DependencyReport,
   DeviceCode,
   DevicePoll,
   DevStatus,
@@ -21,6 +22,7 @@ import type {
   GithubConnection,
   LastVersion,
   MergeResult,
+  OperationKind,
   Project,
   ProjectAdded,
   ProviderHealth,
@@ -34,7 +36,9 @@ import type {
   ReleaseInfo,
   ReleasePreview,
   UpdateSimulation,
+  WebCheckpoint,
   WebPreview,
+  WirelessStatus,
   WorkflowRun,
   WorktreeStatus,
 } from "@/lib/bindings";
@@ -72,6 +76,16 @@ export function toAppError(error: unknown): AppErrorShape {
 }
 
 export const api = {
+  projectDependencies: (projectId: string): Promise<DependencyReport> =>
+    commands.envDependencies(projectId, true),
+  updateProjectDependency: (projectId: string, name: string, version: string, changeRange: boolean): Promise<DependencyReport> =>
+    commands.envUpdateDependency(projectId, name, version, changeRange),
+  updateAllProjectDependencies: (projectId: string): Promise<DependencyReport> =>
+    commands.envUpdateDependencies(projectId),
+  cancelOperation: (projectId: string, kind: OperationKind): Promise<boolean> =>
+    commands.cancelOperation(projectId, kind),
+  cancelDeployment: (projectId: string, providerId: ProviderId, deploymentId: string): Promise<null> =>
+    commands.providersCancelDeployment(projectId, providerId, deploymentId),
   listProjects: (): Promise<Project[]> => commands.projectsList(),
   addLocal: (path: string, init: boolean): Promise<ProjectAdded> =>
     commands.projectsAddLocal(path, init),
@@ -83,6 +97,12 @@ export const api = {
     commands.projectsRemove(projectId),
   touchProject: (projectId: string): Promise<null> =>
     commands.projectsTouch(projectId),
+  webCheckpoints: (projectId: string): Promise<WebCheckpoint[]> =>
+    commands.webCheckpointsList(projectId),
+  saveWebCheckpoint: (projectId: string): Promise<WebCheckpoint> =>
+    commands.webCheckpointSave(projectId),
+  restoreWebCheckpoint: (projectId: string, checkpointId: string): Promise<null> =>
+    commands.webCheckpointRestore(projectId, checkpointId),
   openProjectPath: (projectId: string, path: string): Promise<null> =>
     commands.openProjectPath(projectId, path),
   githubConnection: (): Promise<GithubConnection | null> =>
@@ -197,6 +217,8 @@ export const api = {
     commands.providersClearToken(providerId),
   providersDeploys: (projectId: string): Promise<DeployCard[]> =>
     commands.providersDeploys(projectId),
+  providersDeployHistory: (projectId: string): Promise<DeployCard[]> =>
+    commands.providersDeployHistory(projectId),
   providersDetect: (): Promise<DetectedCredential[]> =>
     commands.providersDetect(),
   providersImportDetected: (
@@ -218,6 +240,29 @@ export const api = {
     commands.publishDevStop(projectId),
   publishWebPreview: (projectId: string): Promise<WebPreview> =>
     commands.publishWebPreview(projectId),
+  previewTouchCursor: (label: string, enabled: boolean): Promise<null> =>
+    commands.previewTouchCursor(label, enabled),
+  previewDiagnostics: (label: string, clear = false): Promise<string[]> =>
+    commands.previewDiagnostics(label, clear),
+  previewCapture: (
+    projectId: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ) => commands.previewCapture(projectId, x, y, width, height),
+  webPreflight: (projectId: string) => commands.webPreflight(projectId),
+  projectEnvReport: (projectId: string) =>
+    commands.projectEnvReport(projectId),
+  terminalOpen: (projectId: string, cols: number, rows: number) =>
+    commands.terminalOpen(projectId, cols, rows),
+  terminalWrite: (projectId: string, data: string): Promise<null> =>
+    commands.terminalWrite(projectId, data),
+  terminalResize: (projectId: string, cols: number, rows: number): Promise<null> =>
+    commands.terminalResize(projectId, cols, rows),
+  terminalClose: (projectId: string): Promise<null> =>
+    commands.terminalClose(projectId),
+  projectEnvCompare: (projectId: string) => commands.projectEnvCompare(projectId),
   publishBuild: (projectId: string, version?: string): Promise<BuildResult> =>
     commands.publishBuild(projectId, version ?? null),
   publishRelease: (
@@ -258,6 +303,31 @@ export const api = {
   envStop: (projectId: string): Promise<boolean> => commands.envStop(projectId),
   envLog: (projectId: string, action: string): Promise<string> =>
     commands.envLog(projectId, action),
+  wirelessStatus: (projectId: string): Promise<WirelessStatus> =>
+    commands.wirelessStatus(projectId),
+  wirelessPair: (
+    projectId: string,
+    address: string,
+    code: string,
+  ): Promise<WirelessStatus> =>
+    commands.wirelessPair(projectId, address, code),
+  wirelessConnect: (
+    projectId: string,
+    address: string,
+  ): Promise<WirelessStatus> =>
+    commands.wirelessConnect(projectId, address),
+  wirelessDisconnect: (
+    projectId: string,
+    serial: string,
+  ): Promise<WirelessStatus> =>
+    commands.wirelessDisconnect(projectId, serial),
+  wirelessRun: (
+    projectId: string,
+    serial: string | null,
+  ): Promise<WirelessStatus> =>
+    commands.wirelessRun(projectId, serial),
+  wirelessStop: (projectId: string): Promise<WirelessStatus> =>
+    commands.wirelessStop(projectId),
 
   githubDetectCli: (): Promise<DetectedGithubToken | null> =>
     commands.githubDetectCli(),

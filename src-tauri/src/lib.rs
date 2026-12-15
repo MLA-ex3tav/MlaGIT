@@ -103,6 +103,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::web::project_env_compare,
             commands::web::preview_diagnostics,
             commands::web::preview_capture,
+            commands::terminal::terminal_open,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_close,
             commands::checkpoints::web_checkpoints_list,
             commands::checkpoints::web_checkpoint_save,
             commands::checkpoints::web_checkpoint_restore,
@@ -122,6 +126,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::env::env_dependencies,
             commands::env::env_update_dependency,
             commands::env::env_update_dependencies,
+            commands::wireless::wireless_status,
+            commands::wireless::wireless_pair,
+            commands::wireless::wireless_connect,
+            commands::wireless::wireless_disconnect,
+            commands::wireless::wireless_run,
+            commands::wireless::wireless_stop,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -162,16 +172,24 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::publish::EnvironmentInfo>()
         .typ::<domain::publish::EnvironmentCommands>()
         .typ::<domain::publish::EnvSessionStatus>()
+        .typ::<domain::publish::WirelessStatus>()
+        .typ::<domain::publish::WirelessDevice>()
+        .typ::<domain::publish::MdnsService>()
+        .typ::<domain::publish::WirelessSessionStatus>()
         .typ::<domain::publish::BuildResult>()
         .typ::<domain::publish::PreflightReport>()
         .typ::<domain::publish::PreflightStep>()
         .typ::<domain::publish::ProjectEnvReport>()
         .typ::<domain::publish::EnvVariable>()
+        .typ::<commands::terminal::TerminalSessionInfo>()
         .typ::<domain::publish::SigningCandidate>()
         .typ::<domain::publish::GeneratedSigning>()
         .typ::<domain::publish::LastVersion>()
         .typ::<domain::publish::UpdateSimulation>()
         .typ::<domain::publish::ProviderDeployResult>()
+        .typ::<domain::publish::PublishProgress>()
+        .typ::<env::dependencies::DependencyUpdateProgress>()
+        .typ::<env::dependencies::DependencyProgressItem>()
         .typ::<domain::error::AppError>()
 }
 
@@ -193,6 +211,13 @@ pub fn run() {
     let page_load_preview_mobile = Arc::clone(&preview_mobile);
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -235,9 +260,46 @@ pub fn run() {
                 github,
                 allowlist: RwLock::new(allowlist),
                 preview_mobile,
+                terminals: Arc::new(commands::terminal::TerminalManager::new()),
             });
 
             builder.mount_events(app);
+
+            // The main window is created here instead of tauri.conf.json so a
+            // transient WebView2 profile lock (for example right after another
+            // instance exits) can be retried instead of aborting setup.
+            let mut last_error = None;
+            for attempt in 0..4 {
+                match tauri::WebviewWindowBuilder::new(
+                    app,
+                    "main",
+                    tauri::WebviewUrl::App("index.html".into()),
+                )
+                .title("MlaGIT")
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(960.0, 640.0)
+                .build()
+                {
+                    Ok(_) => {
+                        last_error = None;
+                        break;
+                    }
+                    Err(error) => {
+                        last_error = Some(error);
+                        if attempt < 3 {
+                            std::thread::sleep(std::time::Duration::from_millis(400));
+                        }
+                    }
+                }
+            }
+            if let Some(error) = last_error {
+                eprintln!(
+                    "MlaGIT no pudo crear la ventana WebView2: {error}. \
+                     Cierra cualquier otra instancia de MlaGIT e inténtalo de nuevo."
+                );
+                app.handle().exit(1);
+            }
+
             Ok(())
         })
         .run(tauri::generate_context!())

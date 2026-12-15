@@ -1,10 +1,16 @@
 pub mod env;
+pub mod checkpoints;
+pub mod operations;
 pub mod github;
 pub mod git;
 pub mod projects;
 pub mod providers;
 pub mod publish;
+pub mod terminal;
+pub mod web;
+pub mod wireless;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 
 use crate::db::Db;
@@ -24,6 +30,10 @@ pub struct AppState {
     pub secrets: Arc<dyn SecretStore>,
     pub github: GithubClient,
     pub allowlist: RwLock<Vec<String>>,
+    /// True while the web preview is in mobile mode (finger cursor).
+    pub preview_mobile: Arc<AtomicBool>,
+    /// Interactive shells for the bottom console, keyed by project id.
+    pub terminals: Arc<terminal::TerminalManager>,
 }
 
 impl AppState {

@@ -65,6 +65,11 @@
 - [ ] "Testear" abre el proyecto en modo desarrollo (sin instalador), muestra
       "Detener" y guarda la salida en `MlaGIT/dev.log`; "Detener" cierra el
       proceso y la app.
+- [ ] **Móvil por Wi-Fi** detecta `adb`, permiten emparejar (código de 6
+      dígitos) y conectar por `IP:puerto`; con el móvil conectado, un proyecto
+      web abre el servidor de desarrollo en el navegador del móvil y una app
+      Capacitor/Flutter se ejecuta en modo dev sin empaquetar. **Detener**
+      cierra la sesión y restaura la configuración.
 - [ ] "Compilaciones guardadas" lista todas las carpetas `MlaGIT/<versión>`
       con fecha y artefactos; su botón Publicar republica esa versión antigua
       sin recompilar ni crear commit nuevo.

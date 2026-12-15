@@ -66,23 +66,35 @@ CLI logueado, **Usar token de GitHub CLI** sigue siendo la vía más rápida.
 En la página principal (**Resumen**) de cada proyecto:
 
 - **Proyectos web** (Next.js, Nuxt, Astro, SvelteKit, Remix, Gatsby, Vite o
-  proveedor Vercel/Netlify/Cloudflare): aparecen **Testear**/**Detener** y
-  **Ver web**; no se ofrece compilar porque el proveedor construye en la nube.
+  proveedor Vercel/Netlify/Cloudflare): solo aparece **Ver web**; no se ofrece
+  compilar porque el proveedor construye en la nube ni **Testear** porque el
+  visor ya arranca el servidor de desarrollo.
   **Ver web** arranca el servidor de desarrollo si hace falta, espera a que
   responda y muestra el sitio **embebido en la propia ventana de MlaGIT**
   (no en otra app ni en un iframe: Next.js y otros frameworks envían
   `X-Frame-Options: DENY`). El visor entra en modo enfoque: la barra lateral
   se reduce a un raíl de iconos y el sitio ocupa casi toda la ventana, con
-  toolbar delgada para alternar **Escritorio** (ancho completo) y **Móvil**
-  (390 px centrado), recargar y cerrar el visor (puerto
+  toolbar delgada para alternar **Escritorio** (ancho completo; el proyecto
+  queda oculto) y **Móvil** (panel de 610 px a la derecha, proyecto visible a
+  la izquierda, cursor táctil circular estilo DevTools y desplazamiento arrastrando),
+  recargar, **capturar el visor** a un PNG en `MlaGIT/captures` y copiarlo al
+  portapapeles, ver los **errores de JavaScript y de red** detectados y cerrar el visor (puerto
   detectado del script o del framework: 3000 Next/Nuxt/Remix, 4321 Astro,
   5173 Vite/SvelteKit, 8000 Gatsby). Vercel relanza el último deployment con
   el último commit, Netlify lanza un build y Cloudflare abre su panel para el
-  despliegue manual.
+  despliegue manual. El panel incluye además los **tres últimos despliegues**
+  (estado, commit y acceso directo), **Comprobaciones** antes de desplegar (build,
+  tipos y lint, más aviso de cambios sin commit) y una auditoría de
+  **Variables de entorno** que enmascara los valores y detecta claves que
+  faltan respecto a `.env.example`. La comparación con producción contrasta
+  los nombres de `.env` y `.env.local` con el proveedor vinculado
+  (Vercel, Netlify o Cloudflare Pages).
 - **Apps de escritorio y móviles** (Tauri, Electron, Capacitor, Expo, React
   Native, Flutter): versión editable y tres botones: **Compilar vX**,
   **Compilar y publicar vX** y, cuando la última compilada es más nueva que
-  la publicada, **Publicar en GitHub vX**. El botón combinado (Electron usa
+  la publicada, **Publicar en GitHub vX**. Solo Tauri y Electron muestran
+  **Testear**, porque son los únicos que se pueden abrir en el escritorio;
+  los proyectos móviles necesitan un dispositivo o emulador. El botón combinado (Electron usa
   `make`/`dist`; Tauri `tauri build`; Capacitor/RN ejecutan
   Gradle `assembleDebug`/`assembleRelease`; Flutter `flutter build apk`)
   compila y, si el build termina bien, prepara la publicación en GitHub: crea
@@ -101,6 +113,25 @@ detectado (`npm run tauri dev`, `npm run dev`/`electron` en Electron,
 sin generar instalador, y muestra **Detener** mientras siga abierta. La salida
 del comando se guarda en `MlaGIT/logs/dev.log` (enlace **Ver log**) para
 diagnosticar errores de arranque.
+
+**Móvil por Wi-Fi** (proyectos web y móviles): abre una conexión con el móvil
+Android mediante **depuración inalámbrica** (`adb`), sin cable, descarga ni
+empaquetado. Permite emparejar con el código de 6 dígitos (detecta el servicio
+de emparejamiento por mDNS), conectar por `IP:puerto`, listar dispositivos y
+desconectarlos. Con un móvil conectado:
+
+- **Proyectos web**: arranca el servidor de desarrollo, redirige el puerto con
+  `adb reverse` y abre la web en el navegador del móvil (`http://localhost:<puerto>`).
+- **Capacitor**: arranca el servidor de desarrollo y ejecuta `npx cap run android
+  --live-reload` sobre el móvil conectado; la app carga el servidor en modo dev
+  con recarga en vivo. Al detener se restaura `capacitor.config.json` y se
+  elimina la redirección.
+- **Flutter**: ejecuta `flutter run -d <móvil>` en modo depuración.
+- La salida se guarda en `MlaGIT/logs/wireless.log`.
+
+Requiere `adb` (Android Platform Tools) en el `PATH`, `ANDROID_HOME`,
+`LOCALAPPDATA\Android\Sdk` o `ADB_PATH`. En el móvil: Ajustes → Opciones de
+desarrollador → Depuración inalámbrica → Emparejar dispositivo.
 
 **Todo automático, sin configurar nada:** al abrir un proyecto MlaGIT genera
 solo su `mlagit.env.json` (`runtime`, `version`, `packageManager`, puerto

@@ -39,12 +39,7 @@ import { TaskProgress } from "@/components/task-progress";
 import { api, toAppError } from "@/lib/api";
 import { notifyOpenError } from "@/lib/notify";
 import type {
-  BuildResult,
-  OperationKind,
   Project,
-  ProviderDeployResult,
-  ProviderId,
-  PublishedRelease,
   ReleasePreview,
   UpdateSimulation,
 } from "@/lib/bindings";
@@ -55,10 +50,12 @@ import { cn } from "@/lib/utils";
 
 import { useAfterPaint } from "@/lib/use-after-paint";
 
-import { EnvironmentBadge, EnvironmentDisclosure } from "./EnvironmentSection";
+import { EnvironmentDisclosure } from "./EnvironmentSection";
 import { useDevStatus, useLastVersion, usePublishInfo } from "./hooks";
 import { usePreviewStore } from "./preview-store";
+import { useProjectTasksStore } from "./project-tasks-store";
 import { WebCheckpoints } from "./WebCheckpoints";
+import { WirelessPanel } from "./WirelessPanel";
 
 // Dependencias y herramientas web se montan tras el primer pintado y en su
 // propio chunk: no retrasan el arranque ni ejecutan consultas al abrir.
@@ -89,7 +86,7 @@ function InlineLink({
   return (
     <button
       type="button"
-      className="text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"
+      className="text-primary underline decoration-primary/35 underline-offset-4 transition-colors hover:decoration-foreground"
       onClick={onClick}
     >
       {children}
@@ -133,7 +130,13 @@ function formatSize(size?: number | null) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function PublishPanel({ project }: { project: Project }) {
+export function PublishPanel({
+  project,
+  detailsSlot,
+}: {
+  project: Project;
+  detailsSlot?: ReactNode;
+}) {
   const queryClient = useQueryClient();
   const info = usePublishInfo(project.id);
   const last = useLastVersion(project.id);
@@ -141,23 +144,36 @@ export function PublishPanel({ project }: { project: Project }) {
   const afterPaint = useAfterPaint();
   const initialized = useRef(false);
 
+  const taskEntry = useProjectTasksStore((state) => state.tasks[project.id]);
+  const runBuild = useProjectTasksStore((state) => state.runBuild);
+  const runRelease = useProjectTasksStore((state) => state.runRelease);
+  const runDeploy = useProjectTasksStore((state) => state.runDeploy);
+  const setStoredPendingPublish = useProjectTasksStore(
+    (state) => state.setPendingPublish,
+  );
+
   const [version, setVersion] = useState("");
-  const [buildResult, setBuildResult] = useState<BuildResult | null>(null);
-  const [release, setRelease] = useState<PublishedRelease | null>(null);
-  const [deployResult, setDeployResult] =
-    useState<ProviderDeployResult | null>(null);
   const [signingKey, setSigningKey] = useState("");
   const [signingPassword, setSigningPassword] = useState("");
   const [simulation, setSimulation] = useState<UpdateSimulation | null>(null);
-  const [lastBuiltVersion, setLastBuiltVersion] = useState<string | null>(null);
-  const [publishedTag, setPublishedTag] = useState<string | null>(null);
   const [pendingBuild, setPendingBuild] = useState<{
     target: string;
     publishAfter: boolean;
   } | null>(null);
-  const [pendingPublish, setPendingPublish] = useState<ReleasePreview | null>(
-    null,
-  );
+
+  const release = taskEntry?.release ?? null;
+  const deploySubmittedAt = taskEntry?.deploySubmittedAt ?? 0;
+  const lastBuiltVersion = taskEntry?.lastBuiltVersion ?? null;
+  const publishedTag = taskEntry?.publishedTag ?? null;
+  const pendingPublish = taskEntry?.pendingPublish ?? null;
+  const setPendingPublish = (next: ReleasePreview | null) =>
+    setStoredPendingPublish(project.id, next);
+
+  const activeTask = taskEntry?.active ?? null;
+  const isBuilding =
+    activeTask?.kind === "build" || activeTask?.kind === "buildAndPublish";
+  const isPublishing = activeTask?.kind === "release";
+  const isDeploying = activeTask?.kind === "deploy";
 
   useEffect(() => {
     if (initialized.current || !info.isFetched || !last.isFetched) return;
@@ -171,96 +187,14 @@ export function PublishPanel({ project }: { project: Project }) {
     initialized.current = true;
   }, [info.isFetched, info.data, last.isFetched, last.data]);
 
-  const applyBuildResult = (result: BuildResult, target: string): boolean => {
-    setBuildResult(result);
-    if (!result.success) {
-      toast.error(strings.publish.buildFailed);
-      return false;
-    }
-    const built = cleanVersion(target) ?? cleanVersion(info.data?.version);
-    if (built) {
-      setLastBuiltVersion(built);
-      const next = bumpVersion(built, "patch");
-      if (next) {
-        setVersion((current) =>
-          cleanVersion(current) === built ? next : current,
-        );
-      }
-    }
-    toast.success(`${strings.publish.buildOk}${built ? ` v${built}` : ""}`);
-    void queryClient.invalidateQueries({
-      queryKey: ["publish", project.id],
-    });
-    void queryClient.invalidateQueries({
-      queryKey: ["git", project.id],
-    });
-    return true;
-  };
-
-  const build = useMutation({
-    mutationFn: (target: string) =>
-      api.publishBuild(project.id, target.trim() || undefined),
-    meta: { silent: true },
-    onSuccess: (result, target) => {
-      applyBuildResult(result, target);
-    },
-    onError: (error) => toast.error(toAppError(error).message),
-  });
-
-  // One-flow button: build first and, only when it succeeds, prepare the
-  // release preview so the usual publish confirmation opens automatically.
-  const buildAndPublish = useMutation({
-    mutationFn: async (target: string) => {
-      const result = await api.publishBuild(
-        project.id,
-        target.trim() || undefined,
-      );
-      if (!result.success) {
-        return {
-          result,
-          preview: null as ReleasePreview | null,
-          previewError: null as string | null,
-        };
-      }
-      const built =
-        cleanVersion(target) ??
-        cleanVersion(info.data?.version) ??
-        cleanVersion(result.artifactsDir?.split(/[\\/]/).pop());
-      if (!built) {
-        return {
-          result,
-          preview: null as ReleasePreview | null,
-          previewError: null as string | null,
-        };
-      }
-      const prefix = (last.data?.version ?? publishedTag ?? "").startsWith("v")
-        ? "v"
-        : "";
-      try {
-        const preview = await api.publishReleasePreview(
-          project.id,
-          `${prefix}${built}`,
-        );
-        return { result, preview: preview as ReleasePreview | null, previewError: null as string | null };
-      } catch (error) {
-        return {
-          result,
-          preview: null as ReleasePreview | null,
-          previewError: toAppError(error).message,
-        };
-      }
-    },
-    meta: { silent: true },
-    onSuccess: ({ result, preview, previewError }, target) => {
-      if (!applyBuildResult(result, target)) return;
-      if (preview) {
-        setPendingPublish(preview);
-      } else if (previewError) {
-        toast.error(previewError);
-      }
-    },
-    onError: (error) => toast.error(toAppError(error).message),
-  });
+  useEffect(() => {
+    if (!lastBuiltVersion) return;
+    const next = bumpVersion(lastBuiltVersion, "patch");
+    if (!next) return;
+    setVersion((current) =>
+      cleanVersion(current) === lastBuiltVersion ? next : current,
+    );
+  }, [lastBuiltVersion]);
 
   const devStart = useMutation({
     mutationFn: () => api.publishDevRun(project.id),
@@ -297,43 +231,6 @@ export function PublishPanel({ project }: { project: Project }) {
     onError: (error) => toast.error(toAppError(error).message),
   });
 
-  const cancel = useMutation({
-    mutationFn: (kind: OperationKind) => api.cancelOperation(project.id, kind),
-    meta: { silent: true },
-    onSuccess: (canceled) => {
-      if (!canceled) toast.info(strings.publish.operationFinished);
-    },
-    onError: (error) => toast.error(toAppError(error).message),
-  });
-
-  const publishRelease = useMutation({
-    mutationFn: (tag: string) => api.publishRelease(project.id, tag),
-    meta: { silent: true },
-    onSuccess: (created) => {
-      setRelease(created);
-      setPublishedTag(created.release.tag);
-      toast.success(
-        created.uploaded.length > 0
-          ? `${strings.publish.released} · ${created.uploaded.length} archivos subidos`
-          : strings.publish.released,
-      );
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["publish", project.id],
-      });
-      void queryClient.invalidateQueries({ queryKey: ["github"] });
-      void queryClient.invalidateQueries({
-        queryKey: ["git", project.id],
-      });
-    },
-    onError: (error) => {
-      const parsed = toAppError(error);
-      if (parsed.code === "OPERATION_CANCELED") toast.info(strings.publish.uploadCanceled);
-      else toast.error(parsed.message);
-    },
-  });
-
   const previewRelease = useMutation({
     mutationFn: (tag: string) => api.publishReleasePreview(project.id, tag),
     meta: { silent: true },
@@ -356,35 +253,6 @@ export function PublishPanel({ project }: { project: Project }) {
       }
     },
     onError: (error) => toast.error(toAppError(error).message),
-  });
-
-  const deploy = useMutation({
-    mutationFn: (providerId: ProviderId) =>
-      api.providersDeploy(project.id, providerId),
-    meta: { silent: true },
-    onMutate: () => setDeployResult(null),
-    onSuccess: (result) => {
-      setDeployResult(result);
-      if (result.triggered) {
-        toast.success(result.message);
-      } else {
-        toast.info(result.message);
-        if (result.url) void openUrl(result.url);
-      }
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["providers", "deploys", project.id],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["providers", "history", project.id],
-      });
-    },
-    onError: (error) => {
-      const parsed = toAppError(error);
-      if (parsed.code === "OPERATION_CANCELED") toast.info(strings.publish.deployRequestCanceled);
-      else toast.error(parsed.message);
-    },
   });
 
   const saveSigning = useMutation({
@@ -483,7 +351,6 @@ export function PublishPanel({ project }: { project: Project }) {
   const publishTag = compiledVersion
     ? `${tagPrefix}${cleanVersion(compiledVersion) ?? ""}`
     : "";
-  const publishingTag = publishRelease.variables ?? publishTag;
   const buildTarget = pendingBuild?.target.trim() ?? "";
   const buildPublishesAfter = pendingBuild?.publishAfter ?? false;
   const buildVersion = cleanVersion(buildTarget);
@@ -494,17 +361,9 @@ export function PublishPanel({ project }: { project: Project }) {
     ? bumpVersion(buildVersion, "patch")
     : null;
   const versionLabel = version.trim() ? ` v${version.trim()}` : "";
-  const buildLabel = build.variables
-    ? ` v${cleanVersion(build.variables) ?? build.variables}`
-    : versionLabel;
-  const combinedLabel = buildAndPublish.variables
-    ? ` v${cleanVersion(buildAndPublish.variables) ?? buildAndPublish.variables}`
-    : versionLabel;
   const busy =
-    cancel.isPending ||
-    build.isPending ||
-    buildAndPublish.isPending ||
-    publishRelease.isPending ||
+    isBuilding ||
+    isPublishing ||
     previewRelease.isPending;
   const canBuild = Boolean(info.data?.buildCommand);
   const signingRequired = Boolean(info.data?.requiresSigning);
@@ -513,6 +372,9 @@ export function PublishPanel({ project }: { project: Project }) {
   const canTestApp =
     Boolean(info.data?.devCommand) &&
     ["tauri", "electron"].includes(info.data?.kind ?? "");
+  const isMobile = ["capacitor", "expo", "react-native", "flutter"].includes(
+    info.data?.kind ?? "",
+  );
 
   const devButton = canTestApp ? (
     dev.data?.running ? (
@@ -568,7 +430,7 @@ export function PublishPanel({ project }: { project: Project }) {
 
   const actions = (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="release-actions flex flex-wrap gap-2">
         <Button
           size="lg"
           variant={hasGithub ? "outline" : "default"}
@@ -595,6 +457,11 @@ export function PublishPanel({ project }: { project: Project }) {
         ) : null}
 
         {devButton ? <div className="ml-auto">{devButton}</div> : null}
+        {isMobile ? (
+          <div className={devButton ? undefined : "ml-auto"}>
+            <WirelessPanel project={project} mode="mobile" />
+          </div>
+        ) : null}
       </div>
 
       {devNote}
@@ -617,24 +484,8 @@ export function PublishPanel({ project }: { project: Project }) {
         </div>
       ) : null}
 
-      {build.isPending || buildAndPublish.isPending ? (
-        <TaskProgress
-          label={`${strings.publish.compiling}${build.isPending ? buildLabel : combinedLabel}…`}
-          detail={info.data?.buildCommand}
-        />
-      ) : null}
       {previewRelease.isPending ? (
         <TaskProgress label={strings.publish.preparingFiles} />
-      ) : null}
-      {publishRelease.isPending ? (
-        <TaskProgress
-          label={`${strings.publish.publishing} ${publishingTag}`}
-          cancel={{
-            label: cancel.isPending ? strings.publish.canceling : strings.publish.cancelUpload,
-            onClick: () => cancel.mutate("uploadRelease"),
-            pending: cancel.isPending,
-          }}
-        />
       ) : null}
     </div>
   );
@@ -656,170 +507,137 @@ export function PublishPanel({ project }: { project: Project }) {
   }
 
   return (
-    <section className="border-b border-border/70 pb-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-heading text-[30px] leading-none">
-          {isWeb ? strings.publish.deployTitle : strings.publish.title}
-        </h2>
-        <EnvironmentBadge env={info.data?.environment} />
-      </div>
-
-      <dl className={cn("mt-4 grid overflow-hidden rounded-xl border border-border bg-card", !isWeb && "sm:grid-cols-2")}>
-        <div className="px-4 py-3">
-          <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <CloudUploadIcon aria-hidden="true" className="size-3.5" />
-            {strings.publish.lastPublished}
-          </dt>
-          <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-mono text-lg font-medium tabular-nums">
-              {last.isFetching && !publishedVersion ? "…" : (publishedVersion ?? "—")}
-            </span>
-            {publishedUrl ? (
-              <span className="text-xs">
-                <InlineLink onClick={() => void openUrl(publishedUrl)}>
-                  {strings.publish.view}
-                </InlineLink>
-              </span>
-            ) : null}
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              className="ml-auto text-muted-foreground hover:text-foreground"
-              onClick={() => void last.refetch()}
-              disabled={last.isFetching}
-              aria-label="Actualizar versi?n publicada"
-              title="Actualizar versi?n publicada"
-            >
-              <RefreshCwIcon className={last.isFetching ? "animate-spin" : undefined} />
-            </Button>
-          </dd>
+    <section className="@container">
+      <div className="release-surface">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h2 className="font-heading text-[24px] leading-tight">
+            {isWeb ? strings.publish.deployTitle : strings.publish.title}
+          </h2>
         </div>
 
-        {!isWeb ? (
-          <div className="border-t border-border px-4 py-3 sm:border-l sm:border-t-0">
-            <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <PackageIcon aria-hidden="true" className="size-3.5" />
-              {strings.publish.lastCompiled}
-            </dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-mono text-lg font-medium tabular-nums">
-                {compiledVersion ?? "—"}
-              </span>
-              {compiledIsInfo && info.data?.lastCompiledAt ? (
-                <span className="text-xs text-muted-foreground">
-                  {formatDateTime(info.data.lastCompiledAt)}
+        {!isWeb || publishedVersion ? (
+          <dl className={cn("grid", isWeb ? "mt-2" : "mt-5 rounded-xl bg-background/70 @lg:grid-cols-2")}>
+            <div className={isWeb ? "flex flex-wrap items-center gap-x-3" : "px-4 py-3"}>
+              <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                <CloudUploadIcon aria-hidden="true" className="size-3.5" />
+                {strings.publish.lastPublished}
+              </dt>
+              <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span key={publishedVersion} className={cn("animate-enter font-mono font-medium tabular-nums break-all", isWeb ? "text-xs" : "text-lg")}>
+                  {last.isFetching && !publishedVersion ? "…" : (publishedVersion ?? "—")}
                 </span>
+                {publishedUrl ? (
+                  <span className="text-xs">
+                    <InlineLink onClick={() => void openUrl(publishedUrl)}>
+                      {strings.publish.view}
+                    </InlineLink>
+                  </span>
+                ) : null}
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="ml-auto text-muted-foreground hover:text-foreground"
+                  onClick={() => void last.refetch()}
+                  disabled={last.isFetching}
+                  aria-label="Actualizar versión publicada"
+                  title="Actualizar versión publicada"
+                >
+                  <RefreshCwIcon className={last.isFetching ? "animate-spin" : undefined} />
+                </Button>
+              </dd>
+            </div>
+
+            {!isWeb ? (
+              <div className="border-t border-border px-4 py-3 @lg:border-l @lg:border-t-0">
+                <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <PackageIcon aria-hidden="true" className="size-3.5" />
+                  {strings.publish.lastCompiled}
+                </dt>
+                <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span key={compiledVersion} className="animate-enter break-all font-mono text-lg font-medium tabular-nums">
+                    {compiledVersion ?? "—"}
+                  </span>
+                  {compiledIsInfo && info.data?.lastCompiledAt ? (
+                    <span className="text-xs text-muted-foreground">
+                      {formatDateTime(info.data.lastCompiledAt)}
+                    </span>
+                  ) : null}
+                  {compiledDir ? (
+                    <span className="text-xs">
+                      <InlineLink onClick={() => void api.openProjectPath(project.id, compiledDir).catch(notifyOpenError)}>
+                        {strings.publish.openFolder}
+                      </InlineLink>
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+
+        {isWeb ? (
+          <div className="mt-5 space-y-3">
+            <div className="release-actions flex flex-wrap items-center gap-2">
+              <WebCheckpoints projectId={project.id} />
+              {devButton}
+              {info.data?.devUrl ? (
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  onClick={() => webPreview.mutate()}
+                  disabled={webPreview.isPending}
+                  title={info.data.devUrl}
+                >
+                  <GlobeIcon aria-hidden="true" />
+                  {webPreview.isPending
+                    ? strings.publish.openingWeb
+                    : strings.publish.openWeb}
+                </Button>
               ) : null}
-              {compiledDir ? (
-                <span className="text-xs">
-                  <InlineLink onClick={() => void api.openProjectPath(project.id, compiledDir).catch(notifyOpenError)}>
-                    {strings.publish.openFolder}
-                  </InlineLink>
-                </span>
-              ) : null}
-            </dd>
+              <WirelessPanel project={project} mode="web" />
+              {info.data?.webProviders.map((providerId) => (
+                <Button
+                  key={providerId}
+                  size="lg"
+                  className="gap-2"
+                  onClick={() =>
+                    void runDeploy({ project, providerId, queryClient })
+                  }
+                  disabled={isDeploying}
+                >
+                  <ProviderIcon provider={providerId} className="size-3.5" />
+                  {strings.publish.deployIn} {providerLabels[providerId]}
+                </Button>
+              ))}
+            </div>
+
+            {devNote}
+
+            {info.data && info.data.webProviders.length === 0 ? (
+              <p className="text-[12.5px] text-muted-foreground">
+                {strings.publish.noWebProvider}
+              </p>
+            ) : null}
           </div>
         ) : null}
-      </dl>
+      </div>
 
-      {isWeb ? (
-        <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <WebCheckpoints projectId={project.id} />
-            {devButton}
-            {info.data?.devUrl ? (
-              <Button
-                size="lg"
-                onClick={() => webPreview.mutate()}
-                disabled={webPreview.isPending}
-                title={info.data.devUrl}
-              >
-                <GlobeIcon aria-hidden="true" />
-                {webPreview.isPending
-                  ? strings.publish.openingWeb
-                  : strings.publish.openWeb}
-              </Button>
-            ) : null}
-            {info.data?.webProviders.map((providerId) => (
-              <Button
-                key={providerId}
-                size="lg"
-                className="gap-2"
-                onClick={() => deploy.mutate(providerId)}
-                disabled={deploy.isPending || cancel.isPending}
-              >
-                <ProviderIcon provider={providerId} className="size-3.5" />
-                {strings.publish.deployIn} {providerLabels[providerId]}
-              </Button>
-            ))}
-          </div>
-
-          {devNote}
-
-          {webPreview.isPending ? (
-            <TaskProgress
-              label={strings.publish.openingWeb}
-              detail={info.data?.devUrl}
-            />
-          ) : null}
-
-          {info.data && info.data.webProviders.length === 0 ? (
-            <p className="text-[12.5px] text-muted-foreground">
-              {strings.publish.noWebProvider}
-            </p>
-          ) : null}
-
-          {info.data?.webProviders.includes("vercel") ? (
-            <p className="break-all text-xs text-muted-foreground" title={project.path}>
-              {strings.publish.vercelSource} <span className="font-mono">{project.path}</span>
-            </p>
-          ) : null}
-
-          {deploy.isPending ? (
-            <TaskProgress
-              label={`${strings.publish.deploying} ${
-                deploy.variables ? providerLabels[deploy.variables] : ""
-              }`.trim()}
-              cancel={{
-                label: cancel.isPending ? strings.publish.canceling : strings.publish.cancelDeploy,
-                onClick: () => cancel.mutate("triggerDeploy"),
-                pending: cancel.isPending,
-              }}
-            />
-          ) : null}
-
-          {deployResult ? (
-            <p className="text-[12.5px]">
-              {deployResult.message}
-              {deployResult.url ? (
-                <>
-                  {" · "}
-                  <InlineLink
-                    onClick={() => void openUrl(deployResult.url as string)}
-                  >
-                    {strings.publish.panel}
-                  </InlineLink>
-                </>
-              ) : null}
-            </p>
-          ) : null}
-
-          <div className="space-y-3 border-t border-border/60 pt-3">
-            {afterPaint ? (
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 @4xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
+          {isWeb ? (
+            afterPaint ? (
               <Suspense fallback={null}>
-                <WebDeployHistory projectId={project.id} watchUntil={deploy.submittedAt + 45_000} />
+                <WebDeployHistory projectId={project.id} watchUntil={deploySubmittedAt + 45_000} />
                 <WebPreflight projectId={project.id} />
                 <WebEnvAudit projectId={project.id} />
               </Suspense>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div className="mt-4 space-y-3">
-          <section
-            className="space-y-3.5 rounded-xl border border-border bg-card p-4"
-            aria-label={strings.publish.version}
-          >
+            ) : null
+          ) : (
+            <>
+              <section
+                className="space-y-4 rounded-2xl border border-border bg-card p-5"
+                aria-label={strings.publish.version}
+              >
             <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="publish-version" className="text-xs font-medium">
@@ -881,82 +699,119 @@ export function PublishPanel({ project }: { project: Project }) {
             {actions}
           </section>
 
-          {buildResult ? (
-            <div
-              role={buildResult.success ? "status" : "alert"}
-              className="animate-enter space-y-1.5 rounded-lg border border-border bg-card p-3"
+
+          {release && release.errors.length > 0 ? (
+            <p
+              role="alert"
+              className="animate-enter rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive"
             >
+              {release.errors.join(" · ")}
+            </p>
+          ) : null}
+
+          {simulation ? (
+            <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/40 p-3.5">
               <p
                 className={cn(
                   "text-[13px] font-medium",
-                  buildResult.success ? "text-success" : "text-destructive",
+                  !simulation.reachable ||
+                    !simulation.keyMatches ||
+                    !simulation.signatureValid
+                    ? "text-destructive"
+                    : simulation.updateAvailable
+                      ? "text-success"
+                      : "text-muted-foreground",
                 )}
               >
-                {buildResult.success
-                  ? strings.publish.buildOk
-                  : strings.publish.buildFailed}{" "}
-                · {(buildResult.durationMs / 1000).toFixed(1)}s · exit{" "}
-                {buildResult.exitCode ?? "?"}
+                {!simulation.reachable
+                  ? strings.publish.simulateFailed
+                  : !simulation.keyMatches || !simulation.signatureValid
+                    ? strings.publish.simulateSignatureFailed
+                    : simulation.updateAvailable
+                      ? strings.publish.simulateOk
+                      : strings.publish.simulateUpToDate}
               </p>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border/70 bg-muted/30 p-2.5 font-mono text-[11.5px] leading-relaxed">
-                {buildResult.output || "—"}
-              </pre>
-              {buildResult.artifacts.length > 0 ? (
-                <p className="text-[11.5px] text-muted-foreground">
-                  {strings.publish.artifacts}:{" "}
-                  {buildResult.artifacts.map(fileName).join(", ")}
+              <div className="space-y-1 text-[11.5px]">
+                <SimRow
+                  label={strings.publish.simEndpoint}
+                  value={simulation.reachable ? "OK" : "—"}
+                  ok={simulation.reachable}
+                />
+                <SimRow
+                  label={strings.publish.simInstalled}
+                  value={
+                    simulation.installedVersion ??
+                    simulation.currentVersion ??
+                    "—"
+                  }
+                />
+                <SimRow
+                  label={strings.publish.simLatest}
+                  value={simulation.latestVersion ?? "—"}
+                />
+                <SimRow
+                  label={strings.publish.simUpdate}
+                  value={
+                    simulation.updateAvailable
+                      ? strings.publish.simYes
+                      : strings.publish.simNo
+                  }
+                  ok={simulation.updateAvailable}
+                />
+                <SimRow
+                  label={strings.publish.simAsset}
+                  value={
+                    simulation.assetUrl
+                      ? `${fileName(simulation.assetUrl)}${
+                          simulation.assetSize
+                            ? ` · ${(simulation.assetSize / 1048576).toFixed(1)} MB`
+                            : ""
+                        }`
+                      : "—"
+                  }
+                />
+                <SimRow
+                  label={strings.publish.simKey}
+                  value={`${simulation.signatureKeyId ?? "?"} / ${
+                    simulation.publicKeyId ?? "?"
+                  }`}
+                  ok={simulation.keyMatches}
+                />
+                <SimRow
+                  label={strings.publish.simSignature}
+                  value={
+                    simulation.signatureValid
+                      ? strings.publish.simValid
+                      : strings.publish.simInvalid
+                  }
+                  ok={simulation.signatureValid}
+                />
+              </div>
+              {simulation.error ? (
+                <p className="text-[11px] text-destructive">
+                  {simulation.error}
                 </p>
               ) : null}
-              {buildResult.artifactsDir ? (
-                <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
-                  <span>{strings.publish.savedTo}</span>
-                  <span className="min-w-0 truncate font-mono">
-                    {buildResult.artifactsDir}
-                  </span>
-                  <InlineLink
-                    onClick={() =>
-                      void api.openProjectPath(
-                        project.id,
-                        buildResult.artifactsDir as string,
-                      ).catch(notifyOpenError)
-                    }
-                  >
-                    {strings.publish.openFolder}
-                  </InlineLink>
+              {simulation.notes ? (
+                <p className="text-[11px] text-muted-foreground">
+                  {simulation.notes}
                 </p>
               ) : null}
             </div>
           ) : null}
+            </>
+          )}
+        </div>
 
-          {release ? (
-            <div role="status" className="animate-enter space-y-1 rounded-lg border border-border bg-card p-3 text-[13px]">
-              <p>
-                {strings.publish.released} ·{" "}
-                <InlineLink
-                  onClick={() => void openUrl(release.release.url)}
-                >
-                  {release.release.tag}
-                </InlineLink>
-              </p>
-              {release.uploaded.length > 0 ? (
-                <p className="text-[11.5px] text-muted-foreground">
-                  {strings.publish.uploaded}: {release.uploaded.join(", ")}
-                </p>
-              ) : null}
-              {release.errors.length > 0 ? (
-                <p className="text-[11.5px] text-destructive">
-                  {release.errors.join(" · ")}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <Disclosure
-            title={strings.publish.compiledHistory}
-            icon={FolderArchiveIcon}
-            summary={`${info.data?.compiledVersions.length ?? 0}`}
-            className="bg-card"
-          >
+        <div className="min-w-0 space-y-3">
+          {!isWeb ? (
+            <>
+              <Disclosure
+                title={strings.publish.compiledHistory}
+                icon={FolderArchiveIcon}
+                summary={`${info.data?.compiledVersions.length ?? 0}`}
+                className="bg-card"
+              >
             {info.data?.compiledVersions.length ? (
               <div className="space-y-2">
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
@@ -1166,9 +1021,8 @@ export function PublishPanel({ project }: { project: Project }) {
                     onClick={() => simulateUpdate.mutate()}
                     disabled={
                       simulateUpdate.isPending ||
-                      build.isPending ||
-                      buildAndPublish.isPending ||
-                      publishRelease.isPending
+                      isBuilding ||
+                      isPublishing
                     }
                   >
                     {simulateUpdate.isPending
@@ -1187,110 +1041,22 @@ export function PublishPanel({ project }: { project: Project }) {
               ) : null}
             </div>
           </Disclosure>
-
-          {simulation ? (
-            <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/40 p-3.5">
-              <p
-                className={cn(
-                  "text-[13px] font-medium",
-                  !simulation.reachable ||
-                    !simulation.keyMatches ||
-                    !simulation.signatureValid
-                    ? "text-destructive"
-                    : simulation.updateAvailable
-                      ? "text-success"
-                      : "text-muted-foreground",
-                )}
-              >
-                {!simulation.reachable
-                  ? strings.publish.simulateFailed
-                  : !simulation.keyMatches || !simulation.signatureValid
-                    ? strings.publish.simulateSignatureFailed
-                    : simulation.updateAvailable
-                      ? strings.publish.simulateOk
-                      : strings.publish.simulateUpToDate}
-              </p>
-              <div className="space-y-1 text-[11.5px]">
-                <SimRow
-                  label={strings.publish.simEndpoint}
-                  value={simulation.reachable ? "OK" : "—"}
-                  ok={simulation.reachable}
-                />
-                <SimRow
-                  label={strings.publish.simInstalled}
-                  value={
-                    simulation.installedVersion ??
-                    simulation.currentVersion ??
-                    "—"
-                  }
-                />
-                <SimRow
-                  label={strings.publish.simLatest}
-                  value={simulation.latestVersion ?? "—"}
-                />
-                <SimRow
-                  label={strings.publish.simUpdate}
-                  value={
-                    simulation.updateAvailable
-                      ? strings.publish.simYes
-                      : strings.publish.simNo
-                  }
-                  ok={simulation.updateAvailable}
-                />
-                <SimRow
-                  label={strings.publish.simAsset}
-                  value={
-                    simulation.assetUrl
-                      ? `${fileName(simulation.assetUrl)}${
-                          simulation.assetSize
-                            ? ` · ${(simulation.assetSize / 1048576).toFixed(1)} MB`
-                            : ""
-                        }`
-                      : "—"
-                  }
-                />
-                <SimRow
-                  label={strings.publish.simKey}
-                  value={`${simulation.signatureKeyId ?? "?"} / ${
-                    simulation.publicKeyId ?? "?"
-                  }`}
-                  ok={simulation.keyMatches}
-                />
-                <SimRow
-                  label={strings.publish.simSignature}
-                  value={
-                    simulation.signatureValid
-                      ? strings.publish.simValid
-                      : strings.publish.simInvalid
-                  }
-                  ok={simulation.signatureValid}
-                />
-              </div>
-              {simulation.error ? (
-                <p className="text-[11px] text-destructive">
-                  {simulation.error}
-                </p>
-              ) : null}
-              {simulation.notes ? (
-                <p className="text-[11px] text-muted-foreground">
-                  {simulation.notes}
-                </p>
-              ) : null}
-            </div>
+            </>
           ) : null}
-        </div>
-      )}
 
-      <EnvironmentDisclosure
-        projectId={project.id}
-        env={info.data?.environment}
-        dev={dev.data}
-      />
-      {afterPaint ? (
-        <Suspense fallback={null}>
-          <DependenciesPanel projectId={project.id} busy={busy || deploy.isPending || Boolean(dev.data?.running)} />
-        </Suspense>
-      ) : null}
+          <EnvironmentDisclosure
+            projectId={project.id}
+            env={info.data?.environment}
+            dev={dev.data}
+          />
+          {afterPaint ? (
+            <Suspense fallback={null}>
+              <DependenciesPanel projectId={project.id} projectName={project.name} busy={busy || isDeploying || Boolean(dev.data?.running)} />
+            </Suspense>
+          ) : null}
+          {detailsSlot}
+        </div>
+      </div>
 
       <Dialog
         open={pendingBuild !== null}
@@ -1391,13 +1157,17 @@ export function PublishPanel({ project }: { project: Project }) {
                 const target = buildTarget;
                 const publishAfter = buildPublishesAfter;
                 setPendingBuild(null);
-                if (publishAfter) {
-                  buildAndPublish.mutate(target);
-                } else {
-                  build.mutate(target);
-                }
+                void runBuild({
+                  project,
+                  target,
+                  publishAfter,
+                  buildCommand: info.data?.buildCommand,
+                  infoVersion: info.data?.version,
+                  tagPrefix,
+                  queryClient,
+                });
               }}
-              disabled={build.isPending || buildAndPublish.isPending}
+              disabled={isBuilding}
             >
               {buildPublishesAfter
                 ? strings.publish.confirmBuildAndPublishAction
@@ -1474,9 +1244,9 @@ export function PublishPanel({ project }: { project: Project }) {
               onClick={() => {
                 const tag = pendingPublish?.tag;
                 setPendingPublish(null);
-                if (tag) publishRelease.mutate(tag);
+                if (tag) void runRelease({ project, tag, queryClient });
               }}
-              disabled={publishRelease.isPending}
+              disabled={isPublishing}
             >
               {strings.publish.confirmPublishAction}
             </Button>
