@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -86,9 +85,6 @@ export function CreatePullDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{strings.github.newPull}</DialogTitle>
-          <DialogDescription>
-            {strings.github.headField} → {strings.github.baseField}
-          </DialogDescription>
         </DialogHeader>
 
         <form className="space-y-3" onSubmit={submit}>

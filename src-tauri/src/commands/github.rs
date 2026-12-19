@@ -2,6 +2,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::AppState;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
+use crate::domain::project::Project;
 use crate::domain::github_api::{
     CreatePullRequest, CreateRelease, DetectedGithubToken, DeviceCode, DevicePoll,
     GithubConnection, PullRequestDetail, PullRequestSummary, RateLimit, ReleaseInfo, WorkflowRun,
@@ -175,6 +176,33 @@ pub async fn github_create_release(
         .github_service()
         .create_release(&project_id, &input)
         .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn github_create_repo_for_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    name: String,
+    is_private: bool,
+) -> AppResult<Project> {
+    let service = state.github_service();
+    let created = service.create_repository(&name, is_private).await?;
+    let pat = state.secrets.get(GITHUB_PAT)?.ok_or_else(|| {
+        AppError::new(
+            ErrorCode::AuthMissing,
+            "conecta tu cuenta de GitHub en Ajustes para crear el repositorio",
+        )
+    })?;
+    let id = project_id.clone();
+    let row = crate::commands::blocking(move || {
+        service.attach_new_repository(&id, &created, &pat)
+    })
+    .await?;
+    let project = crate::commands::project_dto(&row);
+    let _ = app.emit("project://touched", &project.id);
+    Ok(project)
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Tabs } from "@base-ui/react/tabs";
 import {
   FileTextIcon,
   GitBranchIcon,
@@ -7,53 +7,38 @@ import {
 
 import type { Project } from "@/lib/bindings";
 import { strings } from "@/lib/strings";
-import { cn } from "@/lib/utils";
 
 import { BranchesTab } from "./BranchesTab";
 import { ChangesTab } from "./ChangesTab";
 import { HistoryTab } from "./HistoryTab";
 
-type Section = "changes" | "history" | "branches";
-
 const sections = [
-  { id: "changes" as const, label: strings.tabs.changes, icon: FileTextIcon },
-  { id: "history" as const, label: strings.tabs.history, icon: HistoryIcon },
-  { id: "branches" as const, label: strings.tabs.branches, icon: GitBranchIcon },
+  { id: "changes", label: strings.tabs.changes, icon: FileTextIcon, Panel: ChangesTab },
+  { id: "history", label: strings.tabs.history, icon: HistoryIcon, Panel: HistoryTab },
+  { id: "branches", label: strings.tabs.branches, icon: GitBranchIcon, Panel: BranchesTab },
 ];
 
 export function CodeTab({ project }: { project: Project }) {
-  const [section, setSection] = useState<Section>("changes");
-
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div
-        role="tablist"
-        aria-label="Código"
-        className="flex shrink-0 gap-1 border-b px-3 py-2"
-      >
-        {sections.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={section === item.id}
-            onClick={() => setSection(item.id)}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent",
-              section === item.id && "bg-accent text-foreground",
-            )}
+    <Tabs.Root defaultValue="changes" className="flex h-full flex-col overflow-hidden">
+      <Tabs.List aria-label={strings.tabs.code} className="relative flex shrink-0 gap-1 overflow-x-auto border-b border-border/80 px-6 xl:px-8">
+        {sections.map(({ id, label, icon: Icon }) => (
+          <Tabs.Tab
+            key={id}
+            value={id}
+            className="flex items-center gap-1.5 rounded-t-md shrink-0 px-3 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-active:text-primary"
           >
-            <item.icon className="size-3.5" />
-            {item.label}
-          </button>
+            <Icon aria-hidden="true" className="size-3.5" />
+            {label}
+          </Tabs.Tab>
         ))}
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {section === "changes" ? <ChangesTab project={project} /> : null}
-        {section === "history" ? <HistoryTab project={project} /> : null}
-        {section === "branches" ? <BranchesTab project={project} /> : null}
-      </div>
-    </div>
+        <Tabs.Indicator className="workspace-indicator" />
+      </Tabs.List>
+      {sections.map(({ id, Panel }) => (
+        <Tabs.Panel key={id} value={id} className="workspace-panel">
+          <Panel project={project} />
+        </Tabs.Panel>
+      ))}
+    </Tabs.Root>
   );
 }

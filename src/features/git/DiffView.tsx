@@ -25,9 +25,9 @@ export function DiffView({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-mono text-sm">{file.path}</p>
-          <p className="text-xs text-muted-foreground">
-            <span className="text-emerald-500">+{file.additions}</span>{" "}
-            <span className="text-red-500">-{file.deletions}</span>
+          <p className="text-[11.5px] text-muted-foreground">
+            <span className="text-success">+{file.additions}</span>{" "}
+            <span className="text-destructive">-{file.deletions}</span>
           </p>
         </div>
         {selectable && onStageHunks ? (
@@ -44,15 +44,15 @@ export function DiffView({
       </div>
 
       {file.binary ? (
-        <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+        <p className="rounded-md border border-border/70 bg-muted/30 p-3 text-[12.5px] text-muted-foreground">
           {strings.changes.binary}
         </p>
       ) : null}
 
-      <div className="overflow-hidden rounded-md border">
+      <div className="overflow-hidden rounded-md border border-border/70">
         {file.hunks.map((hunk) => (
           <div key={hunk.id}>
-            <div className="flex items-center gap-2 border-b bg-muted/50 px-3 py-1.5">
+            <div className="flex items-center gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5">
               {selectable ? (
                 <input
                   type="checkbox"
@@ -72,8 +72,8 @@ export function DiffView({
                   key={`${hunk.id}-${index}`}
                   className={cn(
                     "flex min-w-full whitespace-pre px-3 font-mono text-xs leading-5",
-                    line.origin === "+" && "bg-emerald-500/10 text-emerald-300",
-                    line.origin === "-" && "bg-red-500/10 text-red-300",
+                    line.origin === "+" && "bg-success/10 text-success",
+                    line.origin === "-" && "bg-destructive/10 text-destructive",
                     line.origin === " " && "text-muted-foreground",
                   )}
                 >
@@ -94,7 +94,7 @@ export function DiffView({
       </div>
 
       {file.truncated ? (
-        <p className="text-xs text-amber-500">{strings.changes.truncated}</p>
+        <p className="text-[11px] text-warning">{strings.changes.truncated}</p>
       ) : null}
     </div>
   );

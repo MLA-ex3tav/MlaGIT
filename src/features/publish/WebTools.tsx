@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   ChevronRightIcon,
   CircleCheckIcon,
@@ -53,8 +54,8 @@ export function WebDeployHistory({ projectId, watchUntil }: { projectId: string;
   const issues = (deploys.data ?? []).filter((card) => !card.configured || card.error);
 
   return (
-    <section className="space-y-2">
-      <h3 className="text-[13px] font-medium">
+    <section className="space-y-2.5">
+      <h3 className="text-sm font-semibold">
         {strings.publish.deployHistory}
       </h3>
       {deploys.isLoading ? (
@@ -66,20 +67,20 @@ export function WebDeployHistory({ projectId, watchUntil }: { projectId: string;
           {strings.publish.deployHistoryEmpty}
         </p>
       ) : cards.length > 0 ? (
-        <ul className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border bg-card">
+        <ul className="deploy-list divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {cards.map((card, index) => {
             const url = card.deployUrl ?? card.webUrl;
             return (
               <li
                 key={`${card.provider}:${card.deployUrl ?? card.createdAt}:${index}`}
-                className="flex items-center gap-3 px-3 py-2.5"
+                className="flex items-center gap-3 px-4 py-3"
               >
                 <ProviderIcon
                   provider={card.provider}
-                  className="size-3.5 shrink-0 text-muted-foreground"
+                  className="size-4 shrink-0 text-foreground"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
+                  <p className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px]">
                     <span className="font-medium">
                       {providerLabels[card.provider]}
                     </span>
@@ -99,9 +100,9 @@ export function WebDeployHistory({ projectId, watchUntil }: { projectId: string;
                     ) : null}
                   </p>
                   {card.commitSha ? (
-                    <p className="truncate text-[10.5px] text-muted-foreground">
+                    <p title={card.commitMessage ?? undefined} className="mt-0.5 truncate text-xs text-muted-foreground">
                       <span className="font-mono">
-                        {card.commitSha.slice(0, 7)}
+                        {card.commitSha.slice(0, 7)}{card.commitMessage ? " ·" : ""}
                       </span>{" "}
                       {card.commitMessage ?? ""}
                     </p>
@@ -109,11 +110,12 @@ export function WebDeployHistory({ projectId, watchUntil }: { projectId: string;
                 </div>
                 {url ? (
                   <Button
-                    size="xs"
-                    variant="outline"
+                    size="sm"
+                    variant="ghost"
                     onClick={() => void openUrl(url).catch(notifyOpenError)}
                   >
                     {strings.deploys.openDeploy}
+                    <ArrowUpRightIcon aria-hidden="true" />
                   </Button>
                 ) : null}
                 {card.cancelId ? (
@@ -147,13 +149,13 @@ export function WebPreflight({ projectId }: { projectId: string }) {
     <section className="space-y-2.5 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="flex items-center gap-1.5 font-heading text-[13px] font-semibold">
+          <h3
+            className="flex items-center gap-2.5 font-heading text-[13px] font-semibold"
+            title={strings.publish.preflightHint}
+          >
             <ShieldCheckIcon aria-hidden="true" className="size-4" />
             {strings.publish.preflightTitle}
           </h3>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {strings.publish.preflightHint}
-          </p>
         </div>
         <Button
           size="sm"
@@ -290,10 +292,6 @@ export function WebEnvAudit({ projectId }: { projectId: string }) {
           </p>
         ) : (
           <>
-            <p className="text-[11px] text-muted-foreground">
-              {strings.publish.envAuditMaskedHint}
-            </p>
-
             {missing.length > 0 ? (
               <div className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2">
                 <p className="text-[11px] font-medium text-warning">

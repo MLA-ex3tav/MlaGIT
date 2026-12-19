@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -64,6 +65,11 @@ const DependenciesPanel = lazy(() =>
     default: module.DependenciesPanel,
   })),
 );
+const CleanupPanel = lazy(() =>
+  import("./CleanupPanel").then((module) => ({
+    default: module.CleanupPanel,
+  })),
+);
 const WebDeployHistory = lazy(() =>
   import("./WebTools").then((module) => ({
     default: module.WebDeployHistory,
@@ -75,6 +81,10 @@ const WebPreflight = lazy(() =>
 const WebEnvAudit = lazy(() =>
   import("./WebTools").then((module) => ({ default: module.WebEnvAudit })),
 );
+
+function hasGithubFromProject(project: Project) {
+  return Boolean(project.githubOwner && project.githubRepo);
+}
 
 function InlineLink({
   children,
@@ -159,7 +169,15 @@ export function PublishPanel({
   const [pendingBuild, setPendingBuild] = useState<{
     target: string;
     publishAfter: boolean;
+    kind?: string | null;
   } | null>(null);
+  const [pendingKind, setPendingKind] = useState<string | null>(null);
+  const [targetChooser, setTargetChooser] = useState<
+    | { action: "test" }
+    | { action: "build"; publishAfter: boolean }
+    | { action: "release"; tag: string }
+    | null
+  >(null);
 
   const release = taskEntry?.release ?? null;
   const deploySubmittedAt = taskEntry?.deploySubmittedAt ?? 0;
@@ -197,7 +215,7 @@ export function PublishPanel({
   }, [lastBuiltVersion]);
 
   const devStart = useMutation({
-    mutationFn: () => api.publishDevRun(project.id),
+    mutationFn: (kind: string | null) => api.publishDevRun(project.id, kind),
     meta: { silent: true },
     onSuccess: (status) => {
       queryClient.setQueryData(["publish", project.id, "dev"], status);
@@ -232,9 +250,27 @@ export function PublishPanel({
   });
 
   const previewRelease = useMutation({
-    mutationFn: (tag: string) => api.publishReleasePreview(project.id, tag),
+    mutationFn: (args: { tag: string; kind?: string | null }) =>
+      api.publishReleasePreview(project.id, args.tag, args.kind ?? null),
     meta: { silent: true },
-    onSuccess: (preview) => setPendingPublish(preview),
+    onSuccess: (preview, variables) => {
+      setPendingKind(variables.kind ?? null);
+      setPendingPublish(preview);
+    },
+    onError: (error) => toast.error(toAppError(error).message),
+  });
+
+  const gitInit = useMutation({
+    mutationFn: () => api.gitInit(project.id),
+    meta: { silent: true },
+    onSuccess: () => {
+      toast.success(strings.overview.gitInitialized);
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["publish", project.id],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["git", project.id] });
+    },
     onError: (error) => toast.error(toAppError(error).message),
   });
 
@@ -326,15 +362,21 @@ export function PublishPanel({
   };
 
   const isWeb = info.data?.isWeb ?? false;
-  const publishedVersion = isVersionNewer(publishedTag, last.data?.version)
+  // Un tag local no es una release de GitHub: si el proyecto ya está vinculado,
+  // solo cuenta la última versión publicada realmente en GitHub.
+  const latestReleaseVersion =
+    hasGithubFromProject(project) && last.data?.source === "tag local"
+      ? null
+      : (last.data?.version ?? null);
+  const publishedVersion = isVersionNewer(publishedTag, latestReleaseVersion)
     ? publishedTag
-    : (last.data?.version ?? publishedTag ?? null);
+    : (latestReleaseVersion ?? publishedTag ?? null);
   const compiledVersion =
     lastBuiltVersion ?? info.data?.lastCompiledVersion ?? null;
   const compiledIsInfo =
     cleanVersion(compiledVersion) ===
     cleanVersion(info.data?.lastCompiledVersion);
-  const hasGithub = Boolean(project.githubOwner && project.githubRepo);
+  const hasGithub = hasGithubFromProject(project);
   const canPublish = hasGithub && isVersionNewer(compiledVersion, publishedVersion);
   const compiledPendingPublish = isVersionNewer(compiledVersion, publishedVersion);
   const suggestionBase = compiledPendingPublish
@@ -375,6 +417,61 @@ export function PublishPanel({
   const isMobile = ["capacitor", "expo", "react-native", "flutter"].includes(
     info.data?.kind ?? "",
   );
+  const targets = info.data?.targets ?? [];
+  const hasMultipleTargets = targets.length > 1;
+
+  function requestTest() {
+    if (hasMultipleTargets) {
+      setTargetChooser({ action: "test" });
+    } else {
+      devStart.mutate(null);
+    }
+  }
+
+  function requestBuild(publishAfter: boolean) {
+    if (hasMultipleTargets) {
+      setTargetChooser({ action: "build", publishAfter });
+    } else {
+      setPendingBuild({ target: version.trim(), publishAfter, kind: null });
+    }
+  }
+
+  function requestRelease(tag: string) {
+    if (hasMultipleTargets) {
+      setTargetChooser({ action: "release", tag });
+    } else {
+      previewRelease.mutate({ tag, kind: null });
+    }
+  }
+
+  function chooseTarget(kind: string) {
+    const chooser = targetChooser;
+    setTargetChooser(null);
+    if (!chooser) return;
+    if (chooser.action === "test") {
+      devStart.mutate(kind);
+      return;
+    }
+    if (chooser.action === "build") {
+      setPendingBuild({
+        target: version.trim(),
+        publishAfter: chooser.publishAfter,
+        kind,
+      });
+      return;
+    }
+    previewRelease.mutate({ tag: chooser.tag, kind });
+  }
+
+  const targetChooserTitle = !targetChooser
+    ? ""
+    : targetChooser.action === "test"
+      ? strings.publish.targetPickerTest
+      : targetChooser.action === "build"
+        ? targetChooser.publishAfter
+          ? strings.publish.targetPickerBuildPublish
+          : strings.publish.targetPickerBuild
+        : strings.publish.targetPickerRelease;
 
   const devButton = canTestApp ? (
     dev.data?.running ? (
@@ -394,7 +491,7 @@ export function PublishPanel({
         variant="outline"
         className="w-32 justify-center"
         title={info.data?.devCommand ?? undefined}
-        onClick={() => devStart.mutate()}
+        onClick={requestTest}
         disabled={devStart.isPending}
       >
         <PlayIcon aria-hidden="true" />
@@ -434,9 +531,7 @@ export function PublishPanel({
         <Button
           size="lg"
           variant={hasGithub ? "outline" : "default"}
-          onClick={() =>
-            setPendingBuild({ target: version.trim(), publishAfter: false })
-          }
+          onClick={() => requestBuild(false)}
           disabled={busy || !canBuild}
         >
           <HammerIcon aria-hidden="true" />
@@ -446,9 +541,7 @@ export function PublishPanel({
         {hasGithub ? (
           <Button
             size="lg"
-            onClick={() =>
-              setPendingBuild({ target: version.trim(), publishAfter: true })
-            }
+            onClick={() => requestBuild(true)}
             disabled={busy || !canBuild}
           >
             <CloudUploadIcon aria-hidden="true" />
@@ -456,10 +549,31 @@ export function PublishPanel({
           </Button>
         ) : null}
 
+        <Button
+          size="lg"
+          variant="outline"
+          onClick={() => requestRelease(publishTag)}
+          disabled={busy || !canPublish}
+          title={
+            !hasGithub
+              ? strings.publish.publishNeedsGithub
+              : !compiledVersion
+                ? strings.publish.publishNeedsBuild
+                : !canPublish
+                  ? strings.publish.publishUpToDate
+                  : strings.publish.releaseHint
+          }
+        >
+          <GithubLogo />
+          {compiledVersion
+            ? `${strings.publish.release} ${publishTag}`
+            : strings.publish.release}
+        </Button>
+
         {devButton ? <div className="ml-auto">{devButton}</div> : null}
         {isMobile ? (
           <div className={devButton ? undefined : "ml-auto"}>
-            <WirelessPanel project={project} mode="mobile" />
+            <WirelessPanel key={project.id} project={project} mode="mobile" allowPreview={info.data?.kind === "capacitor"} />
           </div>
         ) : null}
       </div>
@@ -472,15 +586,6 @@ export function PublishPanel({
             <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
             v{cleanVersion(compiledVersion)} lista para publicar
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => previewRelease.mutate(publishTag)}
-            disabled={busy}
-          >
-            <GithubLogo />
-            {`${strings.publish.release} ${publishTag}`}
-          </Button>
         </div>
       ) : null}
 
@@ -508,6 +613,23 @@ export function PublishPanel({
 
   return (
     <section className="@container">
+      {project.isGitRepo === false ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3">
+          <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-warning">
+            {strings.overview.notGitRepo}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => gitInit.mutate()}
+            disabled={gitInit.isPending}
+          >
+            {gitInit.isPending
+              ? strings.common.working
+              : strings.overview.initGit}
+          </Button>
+        </div>
+      ) : null}
       <div className="release-surface">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <h2 className="font-heading text-[24px] leading-tight">
@@ -594,7 +716,7 @@ export function PublishPanel({
                     : strings.publish.openWeb}
                 </Button>
               ) : null}
-              <WirelessPanel project={project} mode="web" />
+              <WirelessPanel key={project.id} project={project} mode="web" />
               {info.data?.webProviders.map((providerId) => (
                 <Button
                   key={providerId}
@@ -855,11 +977,11 @@ export function PublishPanel({
                           <Button
                             size="sm"
                             aria-label={`${strings.publish.publishShort} v${clean}`}
-                            onClick={() => previewRelease.mutate(tag)}
+                            onClick={() => requestRelease(tag)}
                             disabled={busy}
                           >
                             {previewRelease.isPending &&
-                            previewRelease.variables === tag
+                            previewRelease.variables?.tag === tag
                               ? strings.publish.preparingFiles
                               : strings.publish.publishShort}
                           </Button>
@@ -1052,6 +1174,7 @@ export function PublishPanel({
           {afterPaint ? (
             <Suspense fallback={null}>
               <DependenciesPanel projectId={project.id} projectName={project.name} busy={busy || isDeploying || Boolean(dev.data?.running)} />
+              <CleanupPanel projectId={project.id} busy={busy || isDeploying || Boolean(dev.data?.running)} />
             </Suspense>
           ) : null}
           {detailsSlot}
@@ -1132,6 +1255,7 @@ export function PublishPanel({
                       setPendingBuild({
                         target: suggestedAfterBuild,
                         publishAfter: buildPublishesAfter,
+                        kind: pendingBuild?.kind ?? null,
                       });
                     }}
                   >
@@ -1156,6 +1280,8 @@ export function PublishPanel({
               onClick={() => {
                 const target = buildTarget;
                 const publishAfter = buildPublishesAfter;
+                const buildKind = pendingBuild?.kind ?? null;
+                setPendingKind(buildKind);
                 setPendingBuild(null);
                 void runBuild({
                   project,
@@ -1165,6 +1291,7 @@ export function PublishPanel({
                   infoVersion: info.data?.version,
                   tagPrefix,
                   queryClient,
+                  kind: buildKind,
                 });
               }}
               disabled={isBuilding}
@@ -1178,9 +1305,57 @@ export function PublishPanel({
       </Dialog>
 
       <Dialog
+        open={targetChooser !== null}
+        onOpenChange={(open) => {
+          if (!open) setTargetChooser(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{targetChooserTitle}</DialogTitle>
+            <DialogDescription>
+              {strings.publish.targetPickerDescription}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {targets.map((target) => (
+              <button
+                key={target.kind}
+                type="button"
+                onClick={() => chooseTarget(target.kind)}
+                className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary/60 hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">
+                    {target.framework}
+                  </span>
+                  <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                    {targetChooser?.action === "test"
+                      ? (target.devCommand ?? "-")
+                      : (target.buildCommand ?? "-")}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[11px] font-medium text-primary">
+                  {strings.publish.targetPickerChoose}
+                </span>
+              </button>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setTargetChooser(null)}>
+              {strings.common.cancel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={pendingPublish !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingPublish(null);
+          if (!open) {
+            setPendingPublish(null);
+            setPendingKind(null);
+          }
         }}
       >
         <DialogContent className="sm:max-w-lg">
@@ -1243,8 +1418,9 @@ export function PublishPanel({
             <Button
               onClick={() => {
                 const tag = pendingPublish?.tag;
+                const kind = pendingKind;
                 setPendingPublish(null);
-                if (tag) void runRelease({ project, tag, queryClient });
+                if (tag) void runRelease({ project, tag, queryClient, kind });
               }}
               disabled={isPublishing}
             >

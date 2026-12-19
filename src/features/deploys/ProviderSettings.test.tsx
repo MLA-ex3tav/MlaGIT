@@ -67,10 +67,32 @@ describe("ProviderSettings", () => {
       </QueryClientProvider>,
     );
 
+    await user.click(await screen.findByRole("button", { name: "Añadir proveedor" }));
     expect(await screen.findByText(/Vercel CLI/)).toBeInTheDocument();
     expect(screen.getByText(/••••abcd/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^usar$/i }));
     expect(api.providersImportDetected).toHaveBeenCalledWith("vercel");
+  });
+
+  it("solo muestra los conectados y permite elegir otro para agregar", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.providersList).mockResolvedValue([
+      { ...providers[0], hasToken: true, accountLabel: "mla" },
+      ...providers.slice(1),
+    ]);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ProviderSettings />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Vercel")).toBeInTheDocument();
+    expect(screen.queryByText("Netlify")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Añadir proveedor" }));
+    expect(screen.queryByRole("button", { name: "Vercel" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Netlify" }));
+    expect(screen.getByLabelText("Token Netlify")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByText("Netlify")).toBeNull();
   });
 });

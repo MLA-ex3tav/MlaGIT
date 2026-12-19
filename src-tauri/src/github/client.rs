@@ -41,6 +41,25 @@ struct OrgDto {
     login: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct CreatedRepo {
+    pub owner: String,
+    pub name: String,
+    pub clone_url: String,
+    pub html_url: String,
+    pub default_branch: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreatedRepoDto {
+    name: String,
+    clone_url: String,
+    html_url: String,
+    owner: AccountDto,
+    #[serde(default)]
+    default_branch: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct RefDto {
     #[serde(rename = "ref")]
@@ -297,6 +316,45 @@ impl GithubClient {
             login: user.login,
             name: user.name,
             avatar_url: user.avatar_url,
+        })
+    }
+
+    /// Crea un repositorio vacío en la cuenta autenticada.
+    pub async fn create_repo(
+        &self,
+        pat: &str,
+        name: &str,
+        private: bool,
+    ) -> AppResult<CreatedRepo> {
+        let url = format!("{}/user/repos", self.api);
+        let body = json!({
+            "name": name,
+            "private": private,
+            "auto_init": false,
+        });
+        let created: CreatedRepoDto = match self.post_json(pat, &url, body).await {
+            Ok(created) => created,
+            Err(error) => {
+                let already_exists = error.details.as_deref().is_some_and(|details| {
+                    let lower = details.to_ascii_lowercase();
+                    lower.contains("already_exists") || lower.contains("already exists")
+                });
+                if error.code == ErrorCode::Config && already_exists {
+                    return Err(AppError::new(
+                        ErrorCode::Config,
+                        "ya existe un repositorio con ese nombre en tu cuenta",
+                    )
+                    .with_details(error.details.unwrap_or_default()));
+                }
+                return Err(error);
+            }
+        };
+        Ok(CreatedRepo {
+            owner: created.owner.login,
+            name: created.name,
+            clone_url: created.clone_url,
+            html_url: created.html_url,
+            default_branch: created.default_branch,
         })
     }
 
@@ -777,6 +835,54 @@ mod tests {
         let account = client(&server).verify_token("pat").await.unwrap();
         assert_eq!(account.login, "mla");
         assert_eq!(account.name.as_deref(), Some("MLA"));
+    }
+
+    #[tokio::test]
+    async fn creates_repository_with_expected_body() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/user/repos"))
+            .and(body_json(json!({
+                "name": "nuevo-proyecto",
+                "private": true,
+                "auto_init": false
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "name": "nuevo-proyecto",
+                "clone_url": "https://github.com/mla/nuevo-proyecto.git",
+                "html_url": "https://github.com/mla/nuevo-proyecto",
+                "default_branch": "main",
+                "owner": { "login": "mla", "name": "MLA", "avatar_url": null }
+            })))
+            .mount(&server)
+            .await;
+
+        let created = client(&server)
+            .create_repo("pat", "nuevo-proyecto", true)
+            .await
+            .unwrap();
+        assert_eq!(created.owner, "mla");
+        assert_eq!(created.name, "nuevo-proyecto");
+        assert_eq!(created.clone_url, "https://github.com/mla/nuevo-proyecto.git");
+        assert_eq!(created.html_url, "https://github.com/mla/nuevo-proyecto");
+    }
+
+    #[tokio::test]
+    async fn create_repo_reports_existing_name_clearly() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/user/repos"))
+            .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+                "message": "Validation Failed",
+                "errors": [{ "resource": "Repository", "code": "custom", "field": "name", "message": "name already exists on this account" }]
+            })))
+            .mount(&server)
+            .await;
+        let err = client(&server)
+            .create_repo("pat", "demo", false)
+            .await
+            .unwrap_err();
+        assert!(err.message.contains("ya existe un repositorio"));
     }
 
     #[tokio::test]

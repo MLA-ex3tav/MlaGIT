@@ -102,6 +102,7 @@ impl DeployProvider for Supabase {
         };
 
         Ok(DeploySnapshot {
+            cancel_id: None,
             state,
             deploy_url: Some(target.web_url.clone()),
             commit_sha: None,

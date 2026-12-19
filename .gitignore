@@ -28,6 +28,7 @@ Thumbs.db
 # Entorno
 .env
 .env.*
+mlagit.env.json
 
 # Tauri
 src-tauri/gen/schemas/

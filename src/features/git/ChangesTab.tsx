@@ -33,14 +33,14 @@ function FileRow({
   return (
     <div
       className={cn(
-        "flex items-center gap-1 rounded-md px-1 py-0.5",
-        active && "bg-accent",
+        "flex items-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-accent/60",
+        active && "bg-primary/10 text-primary",
       )}
     >
       <button
         type="button"
         onClick={onSelect}
-        className="min-w-0 flex-1 truncate py-1 text-left font-mono text-xs"
+        className="min-w-0 flex-1 truncate py-1 text-left font-mono text-[11.5px]"
         title={change.path}
       >
         {change.path}
@@ -166,25 +166,25 @@ export function ChangesTab({ project }: { project: Project }) {
 
   return (
     <section className="flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm">
-        <span className="font-mono font-medium">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border/80 px-6 py-2.5 text-sm">
+        <span className="font-mono text-[12.5px] font-medium">
           {status?.branch ?? (status?.detached ? "detached" : "—")}
         </span>
         {status?.upstream ? (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground">
             {status.upstream}
           </span>
         ) : null}
         {status && (status.ahead > 0 || status.behind > 0) ? (
-          <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+          <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
             {status.ahead} {strings.changes.ahead} · {status.behind}{" "}
             {strings.changes.behind}
           </span>
         ) : null}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5">
           <Button
-            size="sm"
+            size="xs"
             variant="outline"
             onClick={() => fetchAction.mutate(undefined)}
             disabled={fetchAction.isPending}
@@ -192,7 +192,7 @@ export function ChangesTab({ project }: { project: Project }) {
             {strings.changes.fetch}
           </Button>
           <Button
-            size="sm"
+            size="xs"
             variant="outline"
             onClick={() => pull.mutate(undefined)}
             disabled={pull.isPending}
@@ -200,7 +200,7 @@ export function ChangesTab({ project }: { project: Project }) {
             {strings.changes.pull}
           </Button>
           <Button
-            size="sm"
+            size="xs"
             onClick={() => push.mutate(undefined)}
             disabled={push.isPending}
           >
@@ -216,8 +216,8 @@ export function ChangesTab({ project }: { project: Project }) {
       ) : null}
 
       {conflicts.length > 0 ? (
-        <div className="border-b bg-destructive/10 px-4 py-2">
-          <p className="text-sm font-medium">{strings.changes.conflicts}</p>
+        <div className="border-b border-destructive/25 bg-destructive/8 px-6 py-2.5">
+          <p className="text-[12.5px] font-medium">{strings.changes.conflicts}</p>
           <ul className="mt-1 space-y-1">
             {conflicts.map((conflict) => (
               <li
@@ -266,120 +266,122 @@ export function ChangesTab({ project }: { project: Project }) {
         </div>
       ) : null}
 
-      <div className="grid flex-1 grid-cols-[280px_1fr] overflow-hidden">
-        <aside className="space-y-4 overflow-auto border-r p-3">
+      <div className="grid flex-1 grid-cols-[270px_1fr] overflow-hidden">
+        <aside className="space-y-5 overflow-auto border-r border-border/70 bg-card/50 p-3">
           {statusQuery.isLoading ? (
             <LoadingState className="p-2" />
           ) : null}
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {strings.changes.staged} ({status?.staged.length ?? 0})
-              </h3>
-              {status && status.staged.length > 0 ? (
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                  onClick={() =>
-                    unstage.mutate(status.staged.map((change) => change.path))
-                  }
-                >
-                  {strings.changes.unstage}
-                </button>
-              ) : null}
-            </div>
-            {status?.staged.map((change) => (
-              <FileRow
-                key={change.path}
-                change={change}
-                staged
-                active={
-                  selection?.staged === true && selection.path === change.path
-                }
-                onSelect={() => select(change.path, true)}
-                onAction={() => unstage.mutate([change.path])}
-                actionLabel={strings.changes.unstage}
-              />
-            ))}
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {strings.changes.unstaged} ({status?.unstaged.length ?? 0})
-              </h3>
-              {status && status.unstaged.length > 0 ? (
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                  onClick={() =>
-                    stage.mutate(status.unstaged.map((change) => change.path))
-                  }
-                >
-                  {strings.changes.stageAll}
-                </button>
-              ) : null}
-            </div>
-            {status?.unstaged.map((change) => (
-              <FileRow
-                key={change.path}
-                change={change}
-                staged={false}
-                active={
-                  selection?.staged === false && selection.path === change.path
-                }
-                onSelect={() => select(change.path, false)}
-                onAction={() => stage.mutate([change.path])}
-                actionLabel={strings.changes.stage}
-              />
-            ))}
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {strings.changes.untracked} ({status?.untracked.length ?? 0})
-              </h3>
-              {status && status.untracked.length > 0 ? (
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                  onClick={() => stage.mutate(status.untracked)}
-                >
-                  {strings.changes.stageAll}
-                </button>
-              ) : null}
-            </div>
-            {status?.untracked.map((path) => (
-              <FileRow
-                key={path}
-                change={{
-                  path,
-                  oldPath: null,
-                  kind: "untracked",
-                  additions: 0,
-                  deletions: 0,
-                }}
-                staged={false}
-                active={
-                  selection?.staged === false && selection.path === path
-                }
-                onSelect={() => select(path, false)}
-                onAction={() => stage.mutate([path])}
-                actionLabel={strings.changes.stage}
-              />
-            ))}
-          </div>
 
           {status?.clean ? (
             <p className="text-xs text-muted-foreground">
               {strings.changes.cleanHint}
             </p>
-          ) : null}
+          ) : (
+            <>
+              {status && status.staged.length > 0 ? (
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <h3 className="text-[11px] font-medium text-muted-foreground">
+                      {strings.changes.staged} ({status.staged.length})
+                    </h3>
+                    <button
+                      type="button"
+                      className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() =>
+                        unstage.mutate(status.staged.map((change) => change.path))
+                      }
+                    >
+                      {strings.changes.unstage}
+                    </button>
+                  </div>
+                  {status.staged.map((change) => (
+                    <FileRow
+                      key={change.path}
+                      change={change}
+                      staged
+                      active={
+                        selection?.staged === true && selection.path === change.path
+                      }
+                      onSelect={() => select(change.path, true)}
+                      onAction={() => unstage.mutate([change.path])}
+                      actionLabel={strings.changes.unstage}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {status && status.unstaged.length > 0 ? (
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <h3 className="text-[11px] font-medium text-muted-foreground">
+                      {strings.changes.unstaged} ({status.unstaged.length})
+                    </h3>
+                    <button
+                      type="button"
+                      className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() =>
+                        stage.mutate(status.unstaged.map((change) => change.path))
+                      }
+                    >
+                      {strings.changes.stageAll}
+                    </button>
+                  </div>
+                  {status.unstaged.map((change) => (
+                    <FileRow
+                      key={change.path}
+                      change={change}
+                      staged={false}
+                      active={
+                        selection?.staged === false && selection.path === change.path
+                      }
+                      onSelect={() => select(change.path, false)}
+                      onAction={() => stage.mutate([change.path])}
+                      actionLabel={strings.changes.stage}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {status && status.untracked.length > 0 ? (
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <h3 className="text-[11px] font-medium text-muted-foreground">
+                      {strings.changes.untracked} ({status.untracked.length})
+                    </h3>
+                    <button
+                      type="button"
+                      className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() => stage.mutate(status.untracked)}
+                    >
+                      {strings.changes.stageAll}
+                    </button>
+                  </div>
+                  {status.untracked.map((path) => (
+                    <FileRow
+                      key={path}
+                      change={{
+                        path,
+                        oldPath: null,
+                        kind: "untracked",
+                        additions: 0,
+                        deletions: 0,
+                      }}
+                      staged={false}
+                      active={
+                        selection?.staged === false && selection.path === path
+                      }
+                      onSelect={() => select(path, false)}
+                      onAction={() => stage.mutate([path])}
+                      actionLabel={strings.changes.stage}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </>
+          )}
         </aside>
 
-        <div className="overflow-auto p-4">
+        <div className="overflow-auto p-5">
           {selection && diffQuery.isLoading ? <LoadingState /> : null}
           {selection && diffQuery.isError ? (
             <ErrorState
@@ -412,16 +414,16 @@ export function ChangesTab({ project }: { project: Project }) {
             />
           ) : null}
 
-          <div className="mt-4 rounded-lg border p-3">
+          <div className="mt-5 border-t border-border/70 pt-4">
             <textarea
-              className="min-h-20 w-full resize-y rounded-md border bg-background p-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-20 w-full resize-y rounded-md border border-input bg-background/40 p-2.5 text-[13px] leading-relaxed outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
               placeholder={strings.changes.commitMessagePlaceholder}
               aria-label={strings.changes.commitMessage}
               value={message}
               onChange={(event) => setMessage(event.target.value)}
             />
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="mt-2.5 flex items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
                 <input
                   type="checkbox"
                   className="size-3.5 accent-primary"

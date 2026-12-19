@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangleIcon, BoxIcon, PlayIcon, TerminalIcon } from "lucide-react";
+import { BoxIcon, PlayIcon, TerminalIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -27,36 +27,6 @@ export function formatEnvironmentLabel(
     parts.push(env.packageManager);
   }
   return parts.join(" · ");
-}
-
-export function EnvironmentBadge({
-  env,
-}: {
-  env?: EnvironmentInfo | null;
-}) {
-  const label = formatEnvironmentLabel(env);
-  if (!label || !env) return null;
-
-  const hasWarning = Boolean(env.manifestError || env.versionMismatch);
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px]",
-        hasWarning
-          ? "border-warning/40 bg-warning/10 text-warning"
-          : "border-border bg-card text-muted-foreground",
-      )}
-      title={env.manifestError ?? env.versionMismatch ?? label}
-    >
-      {hasWarning ? (
-        <AlertTriangleIcon aria-hidden="true" className="size-3 shrink-0" />
-      ) : (
-        <BoxIcon aria-hidden="true" className="size-3 shrink-0" />
-      )}
-      <span>{label}</span>
-    </span>
-  );
 }
 
 function EnvRow({
@@ -144,7 +114,7 @@ export function EnvironmentDisclosure({
       title={strings.publish.envTitle}
       icon={BoxIcon}
       summary={summary}
-      className="mt-3 bg-card"
+      className="bg-card"
     >
       <div className="space-y-3">
         {env.manifestError ? (

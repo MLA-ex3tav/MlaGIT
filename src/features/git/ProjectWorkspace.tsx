@@ -6,8 +6,11 @@ import {
   ExternalLinkIcon,
   FolderOpenIcon,
   GitBranchIcon,
+  Loader2Icon,
   PackageIcon,
+  TerminalIcon,
   Trash2Icon,
+  XCircleIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,6 +30,7 @@ import {
 import { LoadingState } from "@/components/state";
 import { usePublishInfo } from "@/features/publish/hooks";
 import { usePreviewStore } from "@/features/publish/preview-store";
+import { useProjectTasksStore } from "@/features/publish/project-tasks-store";
 import { ProjectOverview } from "@/features/projects/ProjectOverview";
 import { useRemoveProject } from "@/features/projects/hooks";
 import type { Project } from "@/lib/bindings";
@@ -71,9 +75,11 @@ const tabs: Array<{
 
 export function ProjectWorkspace({
   project,
+  searchingFolder = false,
   onRemoved,
 }: {
   project: Project;
+  searchingFolder?: boolean;
   onRemoved: () => void;
 }) {
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -98,6 +104,18 @@ export function ProjectWorkspace({
     (state) => state.projectId === project.id && state.mode === "desktop",
   );
   const repoFullName = repoSegment(project.githubOwner, project.githubRepo);
+  const consoleState = useProjectTasksStore((state) => state.console);
+  const openConsole = useProjectTasksStore((state) => state.openConsole);
+  const closeConsole = useProjectTasksStore((state) => state.closeConsole);
+  const taskEntry = useProjectTasksStore(
+    (state) => state.tasks[project.id],
+  );
+  const consoleOpenHere =
+    consoleState.open && consoleState.projectId === project.id;
+  const buildActive =
+    taskEntry?.active?.kind === "build" ||
+    taskEntry?.active?.kind === "buildAndPublish";
+  const hasBuildView = Boolean(taskEntry?.buildResult) || buildActive;
 
   async function handleRemove() {
     try {
@@ -117,16 +135,34 @@ export function ProjectWorkspace({
       inert={desktopPreview}
       className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
     >
-      <header className="shrink-0 border-b border-border/80 bg-card/40">
-        <div className="flex items-center justify-between gap-4 px-6 pb-4 pt-5 xl:px-8">
+      <header className="shrink-0 border-b border-border/80 bg-background pb-2.5">
+        <div className="flex items-center justify-between gap-4 px-6 pb-3 pt-3.5 xl:px-8">
           <div className="min-w-0">
-            <h2 className="truncate font-heading text-[32px] leading-none" title={project.name}>
+            <h2 className="truncate font-heading text-[24px] leading-tight" title={project.name}>
               {project.name}
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span className="truncate font-mono text-[11px]" title={project.path}>
                 {repoFullName ?? compactPath(project.path)}
               </span>
+              {project.pathExists === false ? (
+                <span
+                  role="status"
+                  className="flex items-center gap-1 border-l border-destructive/40 pl-2.5 text-destructive"
+                >
+                  {searchingFolder ? (
+                    <Loader2Icon
+                      aria-hidden="true"
+                      className="size-3.5 animate-spin"
+                    />
+                  ) : (
+                    <XCircleIcon aria-hidden="true" className="size-3.5" />
+                  )}
+                  {searchingFolder
+                    ? strings.sidebar.folderSearching
+                    : strings.overview.folderMissing}
+                </span>
+              ) : null}
               {info.data?.framework ? (
                 <span className="flex items-center gap-1.5 border-l border-border/70 pl-2.5">
                   <FrameworkIcon
@@ -140,6 +176,31 @@ export function ProjectWorkspace({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant={consoleOpenHere ? "secondary" : "outline"}
+              size="default"
+              aria-label={
+                consoleOpenHere
+                  ? strings.publish.consoleClose
+                  : strings.publish.consoleOpenAction
+              }
+              aria-pressed={consoleOpenHere}
+              title={strings.publish.consoleTitle}
+              onClick={() => {
+                if (consoleOpenHere) closeConsole();
+                else
+                  openConsole(
+                    project.id,
+                    project.name,
+                    hasBuildView ? "output" : "terminal",
+                  );
+              }}
+            >
+              <TerminalIcon aria-hidden="true" />
+              <span className="hidden lg:inline">
+                {strings.publish.consoleButton}
+              </span>
+            </Button>
             <Button
               variant="outline"
               size="default"
@@ -184,13 +245,13 @@ export function ProjectWorkspace({
 
         <Tabs.List
           aria-label="Secciones del proyecto"
-          className="relative mx-6 flex w-fit max-w-[calc(100%-3rem)] gap-1 overflow-x-auto xl:mx-8"
+          className="workspace-tabs mx-6 max-w-[calc(100%-3rem)] xl:mx-8"
         >
           {tabs.map((item) => (
             <Tabs.Tab
               key={item.id}
               value={item.id}
-              className="flex shrink-0 items-center gap-2 rounded-t-md px-3.5 py-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-active:text-foreground"
+              className="flex items-center gap-2 text-[13px] whitespace-nowrap"
             >
               <item.icon className="size-4" />
               {item.label}

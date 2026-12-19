@@ -6,7 +6,7 @@ use crate::commands::{blocking, AppState};
 use crate::db::queries::list_provider_links;
 use crate::domain::error::AppResult;
 use crate::domain::provider::ProviderId;
-use crate::domain::publish::{BuildInfo, WirelessStatus};
+use crate::domain::publish::{BuildInfo, WirelessQrPairing, WirelessQrPoll, WirelessStatus};
 use crate::publish;
 
 fn project_build_info(state: &AppState, project_id: &str) -> AppResult<(String, BuildInfo)> {
@@ -70,4 +70,22 @@ pub async fn wireless_run(
 #[specta::specta]
 pub async fn wireless_stop(project_id: String) -> AppResult<WirelessStatus> {
     blocking(move || crate::env::wireless::stop(&project_id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn wireless_qr_start() -> AppResult<WirelessQrPairing> {
+    blocking(crate::env::wireless::qr_start).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn wireless_qr_poll(project_id: String) -> AppResult<WirelessQrPoll> {
+    blocking(move || crate::env::wireless::qr_poll(&project_id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn wireless_qr_cancel() -> AppResult<()> {
+    blocking(crate::env::wireless::qr_cancel).await
 }

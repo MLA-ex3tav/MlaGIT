@@ -18,6 +18,13 @@ export const commands = {
 	projectsDetections: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Detection_Serialize[]>("projects_detections", { projectId }, options),
 	projectsRemove: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("projects_remove", { projectId }, options),
 	projectsTouch: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("projects_touch", { projectId }, options),
+	projectsRelocateMissing: (projectIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize[]>("projects_relocate_missing", { projectIds }, options),
+	projectsLogos: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectLogo[]>("projects_logos", undefined, options),
+	/**
+	 *  Sets a hand-picked icon for a project, or clears it with `path: null` to
+	 *  fall back to the logo detected inside the project folder.
+	 */
+	projectsSetIcon: (projectId: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize>("projects_set_icon", { projectId, path }, options),
 	githubConnect: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection>("github_connect", { token }, options),
 	githubConnection: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection | null>("github_connection", undefined, options),
 	githubDeviceStart: (clientId: string, options?: InvokeOptions) => __TAURI_INVOKE<DeviceCode>("github_device_start", { clientId }, options),
@@ -33,6 +40,8 @@ export const commands = {
 	githubRateLimit: (options?: InvokeOptions) => __TAURI_INVOKE<RateLimit | null>("github_rate_limit", undefined, options),
 	githubDetectCli: (options?: InvokeOptions) => __TAURI_INVOKE<DetectedGithubToken | null>("github_detect_cli", undefined, options),
 	githubImportCli: (options?: InvokeOptions) => __TAURI_INVOKE<GithubConnection>("github_import_cli", undefined, options),
+	githubCreateRepoForProject: (projectId: string, name: string, isPrivate: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize>("github_create_repo_for_project", { projectId, name, isPrivate }, options),
+	gitInit: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize>("git_init", { projectId }, options),
 	gitStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorktreeStatus_Serialize>("git_status", { projectId }, options),
 	gitDiff: (projectId: string, staged: boolean, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_diff", { projectId, staged, path }, options),
 	gitCommitDiff: (projectId: string, sha: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff_Serialize[]>("git_commit_diff", { projectId, sha, path }, options),
@@ -67,7 +76,7 @@ export const commands = {
 	providersImportDetected: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProviderHealth_Serialize>("providers_import_detected", { providerId }, options),
 	publishInfo: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<BuildInfo_Serialize>("publish_info", { projectId }, options),
 	publishDevStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_status", { projectId }, options),
-	publishDevRun: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_run", { projectId }, options),
+	publishDevRun: (projectId: string, kind: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("publish_dev_run", { projectId, kind }, options),
 	publishDevStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("publish_dev_stop", { projectId }, options),
 	publishWebPreview: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebPreview>("publish_web_preview", { projectId }, options),
 	/**
@@ -75,6 +84,13 @@ export const commands = {
 	 *  evaluates the fixed scripts above, never caller-provided JavaScript.
 	 */
 	previewTouchCursor: (label: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("preview_touch_cursor", { label, enabled }, options),
+	/**
+	 *  Recorta las esquinas de la ventana nativa del visor (WebView2) para que se
+	 *  vea redondeado en modo móvil. `radius` va en píxeles físicos; 0 quita el
+	 *  recorte (modo escritorio).
+	 */
+	previewRoundCorners: (label: string, radius: number, menu: [number, number, number, number] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("preview_round_corners", { label, radius, menu }, options),
+	previewClearCache: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("preview_clear_cache", { label }, options),
 	/**
 	 *  Runs the detected build plus typecheck/lint scripts, and reports the state
 	 *  of the worktree so the web panel can warn before a deploy.
@@ -101,9 +117,9 @@ export const commands = {
 	webCheckpointsList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebCheckpoint[]>("web_checkpoints_list", { projectId }, options),
 	webCheckpointSave: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WebCheckpoint>("web_checkpoint_save", { projectId }, options),
 	webCheckpointRestore: (projectId: string, checkpointId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("web_checkpoint_restore", { projectId, checkpointId }, options),
-	publishBuild: (projectId: string, version: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version }, options),
-	publishReleasePreview: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePreview_Serialize>("publish_release_preview", { projectId, version }, options),
-	publishRelease: (projectId: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version }, options),
+	publishBuild: (projectId: string, version: string | null, kind: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BuildResult_Serialize>("publish_build", { projectId, version, kind }, options),
+	publishReleasePreview: (projectId: string, version: string, kind: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePreview_Serialize>("publish_release_preview", { projectId, version, kind }, options),
+	publishRelease: (projectId: string, version: string, kind: string | null, options?: InvokeOptions) => __TAURI_INVOKE<PublishedRelease_Serialize>("publish_release", { projectId, version, kind }, options),
 	publishLastVersion: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<LastVersion_Serialize>("publish_last_version", { projectId }, options),
 	publishSimulateUpdate: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<UpdateSimulation_Serialize>("publish_simulate_update", { projectId }, options),
 	publishSetSigning: (projectId: string, key: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_set_signing", { projectId, key, password }, options),
@@ -121,12 +137,29 @@ export const commands = {
 	envDependencies: (projectId: string, checkUpdates: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DependencyReport_Serialize>("env_dependencies", { projectId, checkUpdates }, options),
 	envUpdateDependency: (projectId: string, packageName: string, target: string, changeRange: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DependencyReport_Serialize>("env_update_dependency", { projectId, packageName, target, changeRange }, options),
 	envUpdateDependencies: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<DependencyReport_Serialize>("env_update_dependencies", { projectId }, options),
+	envCleanupScan: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<CleanupReport>("env_cleanup_scan", { projectId }, options),
+	envCleanupRun: (projectId: string, itemIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<CleanupResult>("env_cleanup_run", { projectId, itemIds }, options),
 	wirelessStatus: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_status", { projectId }, options),
 	wirelessPair: (projectId: string, address: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_pair", { projectId, address, code }, options),
 	wirelessConnect: (projectId: string, address: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_connect", { projectId, address }, options),
 	wirelessDisconnect: (projectId: string, serial: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_disconnect", { projectId, serial }, options),
 	wirelessRun: (projectId: string, serial: string | null, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_run", { projectId, serial }, options),
 	wirelessStop: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessStatus_Serialize>("wireless_stop", { projectId }, options),
+	wirelessQrStart: (options?: InvokeOptions) => __TAURI_INVOKE<WirelessQrPairing>("wireless_qr_start", undefined, options),
+	wirelessQrPoll: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<WirelessQrPoll_Serialize>("wireless_qr_poll", { projectId }, options),
+	wirelessQrCancel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("wireless_qr_cancel", undefined, options),
+	vaultList: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_list", { projectId }, options),
+	vaultSync: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultSyncResult>("vault_sync", { projectId }, options),
+	vaultAddFile: (projectId: string, filePath: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry>("vault_add_file", { projectId, filePath }, options),
+	vaultRestore: (projectId: string, entryId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultRestoreResult>("vault_restore", { projectId, entryId }, options),
+	vaultRemoveEntry: (projectId: string, entryId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("vault_remove_entry", { projectId, entryId }, options),
+	vaultExport: (projectId: string, destPath: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultExportResult>("vault_export", { projectId, destPath, password }, options),
+	vaultImport: (projectId: string, sourcePath: string, password: string, restoreToProject: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultSyncResult>("vault_import", { projectId, sourcePath, password, restoreToProject }, options),
+	vaultPassphraseStatus: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("vault_passphrase_status", undefined, options),
+	vaultSetPassphrase: (currentPassphrase: string | null, newPassphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("vault_set_passphrase", { currentPassphrase, newPassphrase }, options),
+	vaultRevealEntry: (projectId: string, entryId: string, passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultRevealedEntry_Serialize>("vault_reveal_entry", { projectId, entryId, passphrase }, options),
+	vaultSavePlainEntry: (projectId: string, entryId: string, destPath: string, passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("vault_save_plain_entry", { projectId, entryId, destPath, passphrase }, options),
+	vaultExportPlainFolder: (projectId: string, destDir: string, passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultRestoreResult>("vault_export_plain_folder", { projectId, destDir, passphrase }, options),
 };
 
 /* Types */
@@ -185,6 +218,11 @@ export type BuildInfo_Deserialize = {
 	lastCompiledDir?: string | null,
 	compiledVersions: CompiledVersion_Deserialize[],
 	environment: EnvironmentInfo_Deserialize,
+	/**
+	 *  Todas las variantes detectadas en la misma carpeta (por ejemplo Tauri
+	 *  y Electron). Si hay más de una, la interfaz pide cuál usar.
+	 */
+	targets?: BuildTarget_Deserialize[] | null,
 };
 
 export type BuildInfo_Serialize = {
@@ -204,6 +242,11 @@ export type BuildInfo_Serialize = {
 	lastCompiledDir: string | null,
 	compiledVersions: CompiledVersion_Serialize[],
 	environment: EnvironmentInfo_Serialize,
+	/**
+	 *  Todas las variantes detectadas en la misma carpeta (por ejemplo Tauri
+	 *  y Electron). Si hay más de una, la interfaz pide cuál usar.
+	 */
+	targets?: BuildTarget_Serialize[],
 };
 
 export type BuildResult = BuildResult_Serialize | BuildResult_Deserialize;
@@ -228,6 +271,28 @@ export type BuildResult_Serialize = {
 	artifactsDir: string | null,
 };
 
+export type BuildTarget = BuildTarget_Serialize | BuildTarget_Deserialize;
+
+export type BuildTarget_Deserialize = {
+	kind: string,
+	framework: string,
+	buildCommand?: string | null,
+	devCommand?: string | null,
+	devUrl?: string | null,
+	isWeb: boolean,
+	requiresSigning: boolean,
+};
+
+export type BuildTarget_Serialize = {
+	kind: string,
+	framework: string,
+	buildCommand: string | null,
+	devCommand: string | null,
+	devUrl: string | null,
+	isWeb: boolean,
+	requiresSigning: boolean,
+};
+
 export type CheckRun = CheckRun_Serialize | CheckRun_Deserialize;
 
 export type CheckRun_Deserialize = {
@@ -244,6 +309,33 @@ export type CheckRun_Serialize = {
 	conclusion: string | null,
 	detailsUrl: string | null,
 	htmlUrl: string | null,
+};
+
+export type CleanupItem = {
+	id: string,
+	/**  `"cache" | "artifacts" | "builds" | "config" | "dependency"` */
+	kind: string,
+	title: string,
+	description: string,
+	path: string,
+	sizeBytes: number | null,
+	fileCount: number,
+	safe: boolean,
+	actionLabel: string,
+};
+
+export type CleanupReport = {
+	items: CleanupItem[],
+	totalReclaimableBytes: number | null,
+	safeReclaimableBytes: number | null,
+	scannedAt: string,
+};
+
+export type CleanupResult = {
+	cleaned: string[],
+	freedBytes: number | null,
+	errors: string[],
+	report: CleanupReport,
 };
 
 export type CommitResult = {
@@ -763,6 +855,12 @@ export type ProjectEnvReport = {
 	extra: string[],
 };
 
+/**  Logo found inside a project, already encoded as a `data:` URL. */
+export type ProjectLogo = {
+	projectId: string,
+	dataUrl: string,
+};
+
 /**  A project registered in the app. Path is always canonical. */
 export type Project_Deserialize = {
 	id: string,
@@ -774,6 +872,12 @@ export type Project_Deserialize = {
 	githubRepo?: string | null,
 	createdAt: string,
 	lastOpenedAt?: string | null,
+	/**  `false` cuando la carpeta registrada todavía no es un repositorio Git. */
+	isGitRepo?: boolean | null,
+	/**  `false` cuando la carpeta registrada ya no existe en el disco. */
+	pathExists?: boolean | null,
+	/**  `true` cuando el proyecto usa un icono elegido por el usuario. */
+	hasCustomIcon?: boolean | null,
 };
 
 /**  A project registered in the app. Path is always canonical. */
@@ -787,6 +891,12 @@ export type Project_Serialize = {
 	githubRepo: string | null,
 	createdAt: string,
 	lastOpenedAt: string | null,
+	/**  `false` cuando la carpeta registrada todavía no es un repositorio Git. */
+	isGitRepo: boolean | null,
+	/**  `false` cuando la carpeta registrada ya no existe en el disco. */
+	pathExists: boolean | null,
+	/**  `true` cuando el proyecto usa un icono elegido por el usuario. */
+	hasCustomIcon: boolean | null,
 };
 
 export type ProviderDeployResult = ProviderDeployResult_Serialize | ProviderDeployResult_Deserialize;
@@ -1041,6 +1151,52 @@ export type UpdateSimulation_Serialize = {
 	error: string | null,
 };
 
+export type VaultEntry = {
+	id: string,
+	relPath: string,
+	category: string,
+	sizeBytes: number,
+	backedUpAt: string,
+	autoDetected: boolean,
+	/**  `"synced"` | `"modified"` | `"missing_local"` */
+	status: string,
+};
+
+export type VaultExportResult = {
+	path: string,
+	filesCount: number,
+};
+
+export type VaultRestoreResult = {
+	restored: string[],
+	skipped: string[],
+};
+
+export type VaultRevealedEntry = VaultRevealedEntry_Serialize | VaultRevealedEntry_Deserialize;
+
+export type VaultRevealedEntry_Deserialize = {
+	id: string,
+	relPath: string,
+	isText: boolean,
+	textContent?: string | null,
+	sizeBytes: number,
+};
+
+export type VaultRevealedEntry_Serialize = {
+	id: string,
+	relPath: string,
+	isText: boolean,
+	textContent: string | null,
+	sizeBytes: number,
+};
+
+export type VaultSyncResult = {
+	entries: VaultEntry[],
+	added: number,
+	updated: number,
+	unchanged: number,
+};
+
 export type WebCheckpoint = {
 	id: string,
 	createdAt: string,
@@ -1067,6 +1223,25 @@ export type WirelessDevice_Serialize = {
 	wireless: boolean,
 };
 
+export type WirelessQrPairing = {
+	serviceName: string,
+	qrPayload: string,
+};
+
+export type WirelessQrPoll = WirelessQrPoll_Serialize | WirelessQrPoll_Deserialize;
+
+export type WirelessQrPoll_Deserialize = {
+	state: string,
+	status?: WirelessStatus_Deserialize | null,
+	error?: string | null,
+};
+
+export type WirelessQrPoll_Serialize = {
+	state: string,
+	status: WirelessStatus_Serialize | null,
+	error: string | null,
+};
+
 export type WirelessSessionStatus = WirelessSessionStatus_Serialize | WirelessSessionStatus_Deserialize;
 
 export type WirelessSessionStatus_Deserialize = {
@@ -1074,6 +1249,7 @@ export type WirelessSessionStatus_Deserialize = {
 	mode?: string | null,
 	device?: string | null,
 	url?: string | null,
+	lanUrl?: string | null,
 	logPath?: string | null,
 	detail?: string | null,
 	pid?: number | null,
@@ -1084,6 +1260,7 @@ export type WirelessSessionStatus_Serialize = {
 	mode: string | null,
 	device: string | null,
 	url: string | null,
+	lanUrl: string | null,
 	logPath: string | null,
 	detail: string | null,
 	pid: number | null,
@@ -1092,6 +1269,7 @@ export type WirelessSessionStatus_Serialize = {
 export type WirelessStatus = WirelessStatus_Serialize | WirelessStatus_Deserialize;
 
 export type WirelessStatus_Deserialize = {
+	pendingHost?: string | null,
 	adbAvailable: boolean,
 	adbPath?: string | null,
 	devices: WirelessDevice_Deserialize[],
@@ -1102,6 +1280,7 @@ export type WirelessStatus_Deserialize = {
 };
 
 export type WirelessStatus_Serialize = {
+	pendingHost?: string,
 	adbAvailable: boolean,
 	adbPath: string | null,
 	devices: WirelessDevice_Serialize[],

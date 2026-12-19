@@ -34,6 +34,8 @@ pub struct DeployCard {
     pub web_url: Option<String>,
     pub state: DeployState,
     pub deploy_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_id: Option<String>,
     pub commit_sha: Option<String>,
     pub commit_message: Option<String>,
     pub created_at: Option<String>,

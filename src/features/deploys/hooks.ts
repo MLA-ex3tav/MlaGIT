@@ -7,6 +7,8 @@ export const providerKeys = {
   all: ["providers"] as const,
   deploys: (projectId: string) =>
     ["providers", "deploys", projectId] as const,
+  history: (projectId: string) =>
+    ["providers", "history", projectId] as const,
 };
 
 export function useProviders() {
@@ -21,7 +23,7 @@ export function useDeploys(projectId: string) {
   return useQuery({
     queryKey: providerKeys.deploys(projectId),
     queryFn: () => api.providersDeploys(projectId),
-    refetchInterval: 180_000,
+    refetchInterval: (query) => query.state.data?.some((card) => card.cancelId) ? 5_000 : 180_000,
   });
 }
 

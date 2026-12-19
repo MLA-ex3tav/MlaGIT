@@ -13,6 +13,12 @@ pub struct Project {
     pub github_repo: Option<String>,
     pub created_at: String,
     pub last_opened_at: Option<String>,
+    /// `false` cuando la carpeta registrada todavía no es un repositorio Git.
+    pub is_git_repo: Option<bool>,
+    /// `false` cuando la carpeta registrada ya no existe en el disco.
+    pub path_exists: Option<bool>,
+    /// `true` cuando el proyecto usa un icono elegido por el usuario.
+    pub has_custom_icon: Option<bool>,
 }
 
 /// Reference to a GitHub repository in `owner/repo` form.

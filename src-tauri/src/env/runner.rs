@@ -7,13 +7,13 @@ use std::sync::{LazyLock, Mutex};
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::publish::{EnvSessionStatus, EnvironmentInfo};
 use crate::env::ports::pick_free_port;
-use crate::env::runtime::{prepend_to_path, resolve_system_runtime};
+use crate::env::runtime::resolve_system_runtime;
 
 const MAX_LOG_READ_BYTES: u64 = 32 * 1024;
 const ALLOWED_ACTIONS: [&str; 3] = ["dev", "build", "test"];
 
 #[cfg(windows)]
-mod win_job {
+pub(super) mod win_job {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
     use std::process::Child;
@@ -79,6 +79,10 @@ mod win_job {
 
     impl JobHandle {
         pub fn attach(child: &Child) -> Option<Self> {
+            Self::attach_process(child.as_raw_handle())
+        }
+
+        pub fn attach_process(process_handle: Handle) -> Option<Self> {
             unsafe {
                 let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
                 if job.is_null() {
@@ -99,7 +103,6 @@ mod win_job {
                     return None;
                 }
 
-                let process_handle = child.as_raw_handle() as Handle;
                 let ok_assign = AssignProcessToJobObject(job, process_handle);
                 if ok_assign == 0 {
                     CloseHandle(job);
@@ -204,17 +207,37 @@ pub fn resolve_action_command(env: &EnvironmentInfo, action: &str) -> AppResult<
         })
 }
 
-/// Builds environment variables for executing a command inside `env`:
-/// - prepends the system runtime bin directory to `PATH`
-/// - applies variables declared in `mlagit.env.json`
-/// - injects `PORT` when a port is assigned and not explicitly overridden
-pub fn build_env_vars(env: &EnvironmentInfo, port: Option<u16>) -> Vec<(String, String)> {
+/// Prepends `<project>/node_modules/.bin` (if present) and the system runtime
+/// bin directory to `PATH`, applies manifest env vars, and injects `PORT`.
+pub fn build_env_vars_for_project(
+    project_path: Option<&Path>,
+    env: &EnvironmentInfo,
+    port: Option<u16>,
+) -> Vec<(String, String)> {
     let mut vars: Vec<(String, String)> = Vec::new();
 
+    let mut path_prefixes: Vec<PathBuf> = Vec::new();
+    if let Some(root) = project_path {
+        let local_bin = root.join("node_modules").join(".bin");
+        if local_bin.is_dir() {
+            path_prefixes.push(local_bin);
+        }
+    }
     let sys = resolve_system_runtime(&env.runtime);
-    if let Some(bin_dir) = sys.bin_dir.as_deref() {
-        if let Some(path) = prepend_to_path(bin_dir) {
-            vars.push(("PATH".to_string(), path));
+    if let Some(bin_dir) = sys.bin_dir {
+        if !path_prefixes.contains(&bin_dir) {
+            path_prefixes.push(bin_dir);
+        }
+    }
+    if !path_prefixes.is_empty() {
+        let existing = std::env::var_os("PATH").unwrap_or_default();
+        for entry in std::env::split_paths(&existing) {
+            if !path_prefixes.contains(&entry) {
+                path_prefixes.push(entry);
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(path_prefixes) {
+            vars.push(("PATH".to_string(), joined.to_string_lossy().into_owned()));
         }
     }
 
@@ -230,6 +253,75 @@ pub fn build_env_vars(env: &EnvironmentInfo, port: Option<u16>) -> Vec<(String, 
     }
 
     vars
+}
+
+/// Builds environment variables for executing a command inside `env`:
+/// - prepends the system runtime bin directory to `PATH`
+/// - applies variables declared in `mlagit.env.json`
+/// - injects `PORT` when a port is assigned and not explicitly overridden
+pub fn build_env_vars(env: &EnvironmentInfo, port: Option<u16>) -> Vec<(String, String)> {
+    build_env_vars_for_project(None, env, port)
+}
+
+/// Resolves simple `npm run <script> [args]` commands directly to the script
+/// body in `package.json` when there are no `pre`/`post` lifecycle hooks and
+/// `node_modules/.bin` exists. On Windows this skips `npm.cmd -> node npm-cli.js -> cmd`
+/// overhead (~1.5–2.5s per launch).
+pub fn unwrap_npm_run_script(project_path: &Path, command: &str) -> String {
+    let trimmed = command.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("npm run ")
+        .or_else(|| trimmed.strip_prefix("pnpm run "))
+    else {
+        return command.to_string();
+    };
+    // Avoid touching chained shell commands (`&&`, `||`, `|`, `;`).
+    if rest.contains("&&") || rest.contains("||") || rest.contains('|') || rest.contains(';') {
+        return command.to_string();
+    }
+    if !project_path.join("node_modules").join(".bin").is_dir() {
+        return command.to_string();
+    }
+
+    let mut parts = rest.split_whitespace();
+    let Some(script_name) = parts.next() else {
+        return command.to_string();
+    };
+    let extra_args: Vec<&str> = parts.collect();
+    // Skip `--` separator if present (npm run dev -- --port 3000 -> --port 3000).
+    let extra_args: Vec<&str> = match extra_args.first().copied() {
+        Some("--") => extra_args[1..].to_vec(),
+        _ => extra_args,
+    };
+
+    let Ok(raw) = std::fs::read_to_string(project_path.join("package.json")) else {
+        return command.to_string();
+    };
+    let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return command.to_string();
+    };
+    let Some(scripts) = pkg.get("scripts").and_then(|v| v.as_object()) else {
+        return command.to_string();
+    };
+    // Respect pre/post lifecycle hooks by falling back to the package manager.
+    if scripts.contains_key(&format!("pre{script_name}"))
+        || scripts.contains_key(&format!("post{script_name}"))
+    {
+        return command.to_string();
+    }
+    let Some(body) = scripts.get(script_name).and_then(|v| v.as_str()) else {
+        return command.to_string();
+    };
+    let body = body.trim();
+    if body.is_empty() || body.contains("npm_package_") || body.contains("npm_lifecycle_") {
+        return command.to_string();
+    }
+
+    if extra_args.is_empty() {
+        body.to_string()
+    } else {
+        format!("{body} {}", extra_args.join(" "))
+    }
 }
 
 pub fn format_log_header(
@@ -281,6 +373,42 @@ pub fn status(project_id: &str) -> AppResult<EnvSessionStatus> {
     Ok(current_status_locked(project_id, &mut sessions))
 }
 
+const DEPS_STAMP_FILE: &str = ".mlagit-deps-stamp";
+
+/// Stable fingerprint of a Node project's declared dependency blocks only.
+/// Ignores `"version"`, `"scripts"` and other metadata so bumping the app
+/// version or editing scripts never triggers a slow reinstall on **Testear**.
+fn node_deps_fingerprint(project_path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(project_path.join("package.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let mut parts = Vec::new();
+    for key in [
+        "dependencies",
+        "devDependencies",
+        "optionalDependencies",
+        "peerDependencies",
+    ] {
+        if let Some(obj) = value.get(key).and_then(|v| v.as_object()) {
+            let mut entries: Vec<(&String, &serde_json::Value)> = obj.iter().collect();
+            entries.sort_by_key(|(k, _)| *k);
+            for (k, v) in entries {
+                parts.push(format!("{key}:{k}={}", v.as_str().unwrap_or("")));
+            }
+        }
+    }
+    Some(parts.join("\n"))
+}
+
+fn write_deps_stamp(project_path: &Path) {
+    let node_modules = project_path.join("node_modules");
+    if !node_modules.is_dir() {
+        return;
+    }
+    if let Some(fp) = node_deps_fingerprint(project_path) {
+        let _ = std::fs::write(node_modules.join(DEPS_STAMP_FILE), fp);
+    }
+}
+
 /// Install command needed to prepare this project's dependencies, if any.
 /// `None` means dependencies are already in place (or the runtime manages
 /// them itself, as Cargo does).
@@ -290,26 +418,50 @@ pub fn install_plan(project_path: &Path, env: &EnvironmentInfo) -> Option<String
             if !project_path.join("package.json").is_file() {
                 return None;
             }
-            let marker = project_path.join("node_modules");
-            if !needs_install(&marker, project_path) {
-                return None;
+            let node_modules = project_path.join("node_modules");
+            let has_node_modules = node_modules.is_dir();
+
+            if has_node_modules {
+                let current_fp = node_deps_fingerprint(project_path);
+                let stamp_path = node_modules.join(DEPS_STAMP_FILE);
+                if let (Some(current), Ok(saved)) =
+                    (current_fp.as_deref(), std::fs::read_to_string(&stamp_path))
+                {
+                    if saved == current {
+                        return None;
+                    }
+                } else {
+                    // Existing `node_modules` created before MlaGIT wrote a stamp:
+                    // check if any direct dependency from `package.json` is
+                    // actually missing from `node_modules` (<1ms) instead of
+                    // trusting lockfile mtimes (which drift on Windows/OneDrive/git).
+                    if !has_missing_direct_node_deps(project_path, &node_modules) {
+                        return None;
+                    }
+                }
             }
+
             let manager = env
                 .package_manager
                 .as_deref()
                 .map(|value| value.split('@').next().unwrap_or("npm").trim())
                 .unwrap_or("npm");
             Some(match manager {
-                "pnpm" if project_path.join("pnpm-lock.yaml").is_file() => {
+                "pnpm" if !has_node_modules && project_path.join("pnpm-lock.yaml").is_file() => {
                     "pnpm install --frozen-lockfile".to_string()
                 }
-                "yarn" if project_path.join("yarn.lock").is_file() => {
+                "yarn" if !has_node_modules && project_path.join("yarn.lock").is_file() => {
                     "yarn install --frozen-lockfile".to_string()
                 }
                 "bun" => "bun install".to_string(),
                 "pnpm" => "pnpm install".to_string(),
                 "yarn" => "yarn install".to_string(),
-                _ if project_path.join("package-lock.json").is_file() => "npm ci".to_string(),
+                // Use `npm ci` only for a clean install; when `node_modules`
+                // already exists, incremental `npm install` is orders of
+                // magnitude faster on Windows than deleting all of node_modules.
+                _ if !has_node_modules && project_path.join("package-lock.json").is_file() => {
+                    "npm ci".to_string()
+                }
                 _ => "npm install".to_string(),
             })
         }
@@ -324,11 +476,31 @@ pub fn install_plan(project_path: &Path, env: &EnvironmentInfo) -> Option<String
     }
 }
 
+fn has_missing_direct_node_deps(project_path: &Path, node_modules: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(project_path.join("package.json")) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    for group in ["dependencies", "devDependencies"] {
+        let Some(obj) = value.get(group).and_then(|v| v.as_object()) else {
+            continue;
+        };
+        for name in obj.keys() {
+            if !node_modules.join(name).exists() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn needs_install(marker: &Path, project_path: &Path) -> bool {
     let Ok(marker_modified) = marker.metadata().and_then(|meta| meta.modified()) else {
         return true;
     };
-    ["package.json", "pubspec.yaml", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock", "package-lock.json"]
+    ["pubspec.yaml", "pubspec.lock"]
         .iter()
         .any(|file| {
             project_path
@@ -358,6 +530,11 @@ pub fn ensure_dependencies(
     env: &EnvironmentInfo,
 ) -> AppResult<Option<String>> {
     let Some(command) = install_plan(project_path, env) else {
+        // Persist stamp if node_modules was already present without one, so
+        // future checks are instant and immune to mtime drift.
+        if env.runtime == "node" && !project_path.join("node_modules").join(DEPS_STAMP_FILE).is_file() {
+            write_deps_stamp(project_path);
+        }
         return Ok(None);
     };
 
@@ -399,19 +576,65 @@ pub fn ensure_dependencies(
     };
 
     if attempt(&command)? {
-        return Ok(Some(format!("[entorno] dependencias instaladas: {command}")));
+        write_deps_stamp(project_path);
+        let sync_note = sync_mismatched_tauri_crates(project_path);
+        return Ok(Some(match sync_note {
+            Some(note) => format!("[entorno] dependencias instaladas: {command} · {note}"),
+            None => format!("[entorno] dependencias instaladas: {command}"),
+        }));
     }
     if let Some(loose) = loose_install_command(&command) {
         if attempt(&loose)? {
-            return Ok(Some(format!(
-                "[entorno] dependencias instaladas: {loose} (sin modo estricto)"
-            )));
+            write_deps_stamp(project_path);
+            let sync_note = sync_mismatched_tauri_crates(project_path);
+            return Ok(Some(match sync_note {
+                Some(note) => format!(
+                    "[entorno] dependencias instaladas: {loose} (sin modo estricto) · {note}"
+                ),
+                None => format!("[entorno] dependencias instaladas: {loose} (sin modo estricto)"),
+            }));
         }
     }
     Err(AppError::new(
         ErrorCode::Io,
         "no se pudieron instalar las dependencias automáticamente (ver MlaGIT/logs/install.log)",
     ))
+}
+
+/// If an NPM install/ci brought newer `@tauri-apps/*` packages than the crates
+/// locked in `Cargo.lock`, aligns them with `cargo update -p ...` automatically.
+fn sync_mismatched_tauri_crates(project_path: &Path) -> Option<String> {
+    let (manifest, crates) = crate::env::dependencies::mismatched_tauri_crates(project_path)?;
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(project_path)
+        .arg("update")
+        .arg("--manifest-path")
+        .arg(&manifest);
+    for crate_name in &crates {
+        cmd.arg("-p").arg(crate_name);
+    }
+    cmd.stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = cmd.output().ok()?;
+    let log_path = log_file_path(project_path, "install");
+    if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open(&log_path) {
+        let _ = writeln!(
+            file,
+            "\n[entorno] cargo update ({})\n{}{}",
+            crates.join(", "),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    if output.status.success() {
+        Some(format!("Tauri Rust sincronizado ({})", crates.join(", ")))
+    } else {
+        None
+    }
 }
 
 /// Starts a background session for `project_id` running `action` (`dev|build|test`).
@@ -452,26 +675,32 @@ pub fn start(
         None
     };
 
+    let launch_command = if valid_action == "dev" && env.runtime == "node" {
+        unwrap_npm_run_script(project_path, &command)
+    } else {
+        command.clone()
+    };
+
     let started_at = chrono::Utc::now().to_rfc3339();
     let log_path = log_file_path(project_path, valid_action);
     if let Some(parent) = log_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut log_file = std::fs::File::create(&log_path)?;
-    let header = format_log_header(valid_action, env, &command, port, &started_at);
+    let header = format_log_header(valid_action, env, &launch_command, port, &started_at);
     let _ = log_file.write_all(header.as_bytes());
     let _ = log_file.flush();
     let log_err = log_file.try_clone()?;
 
-    let env_vars = build_env_vars(env, port);
+    let env_vars = build_env_vars_for_project(Some(project_path), env, port);
 
     let mut process = if cfg!(windows) {
         let mut cmd = Command::new("cmd");
-        cmd.args(["/C", &command]);
+        cmd.args(["/C", &launch_command]);
         cmd
     } else {
         let mut cmd = Command::new("sh");
-        cmd.args(["-c", &command]);
+        cmd.args(["-c", &launch_command]);
         cmd
     };
     process
@@ -641,6 +870,32 @@ mod tests {
     }
 
     #[test]
+    fn unwraps_simple_npm_run_scripts_and_keeps_hooks() {
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("node_modules/.bin")).unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"scripts":{"dev":"vite","tauri":"tauri","prehooked":"echo hi","hooked":"vite"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(unwrap_npm_run_script(dir.path(), "npm run dev"), "vite");
+        assert_eq!(
+            unwrap_npm_run_script(dir.path(), "npm run tauri dev"),
+            "tauri dev"
+        );
+        assert_eq!(
+            unwrap_npm_run_script(dir.path(), "npm run dev -- --port 4000"),
+            "vite --port 4000"
+        );
+        // Scripts with pre/post hooks fall back to npm run.
+        assert_eq!(
+            unwrap_npm_run_script(dir.path(), "npm run hooked"),
+            "npm run hooked"
+        );
+    }
+
+    #[test]
     fn install_plan_only_when_dependencies_are_missing_or_stale() {
         let dir = TempDir::new().unwrap();
         std::fs::write(dir.path().join("package.json"), "{}").unwrap();
@@ -680,6 +935,23 @@ mod tests {
 
         let second = ensure_dependencies(dir.path(), &env).unwrap();
         assert!(second.is_none());
+
+        // Bumping package.json version/scripts must NOT trigger a slow reinstall.
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"name":"demo","version":"1.0.9","scripts":{"dev":"vite"},"dependencies":{"dep":"file:./dep"}}"#,
+        )
+        .unwrap();
+        assert_eq!(install_plan(dir.path(), &env), None);
+
+        // Changing a real dependency uses incremental `npm install` (not destructive `npm ci`).
+        std::fs::write(dir.path().join("package-lock.json"), "{}").unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"name":"demo","version":"1.0.9","dependencies":{"dep":"file:./dep","other":"^1.0.0"}}"#,
+        )
+        .unwrap();
+        assert_eq!(install_plan(dir.path(), &env).as_deref(), Some("npm install"));
     }
 
     #[test]

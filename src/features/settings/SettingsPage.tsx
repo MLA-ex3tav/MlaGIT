@@ -5,12 +5,10 @@ import { toast } from "sonner";
 
 import { GithubLogo } from "@/components/brand-icon";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Tabs } from "@base-ui/react/tabs";
+import { ArrowLeftIcon, CloudIcon, KeyRoundIcon, MoonIcon, RefreshCwIcon, SunIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useTheme } from "@/lib/theme";
+import { VaultSettings } from "./VaultSettings";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,21 +17,21 @@ import type { GithubConnection } from "@/lib/bindings";
 import { GITHUB_TOKEN_URL } from "@/lib/format";
 import { strings } from "@/lib/strings";
 import { ProviderSettings } from "@/features/deploys/ProviderSettings";
+import { UpdaterSection } from "@/features/updater/UpdaterSection";
 import { GithubOAuthLogin } from "./GithubOAuthLogin";
 
 type SettingsPageProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  tab: SettingsTab;
+  onTabChange: (tab: SettingsTab) => void;
+  onBack: () => void;
   connection: GithubConnection | null;
   onChanged: () => void;
 };
 
-export function SettingsPage({
-  open,
-  onOpenChange,
+function GithubSettings({
   connection,
   onChanged,
-}: SettingsPageProps) {
+}: Pick<SettingsPageProps, "connection" | "onChanged">) {
   const [token, setToken] = useState("");
   const [pending, setPending] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -158,69 +156,116 @@ export function SettingsPage({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{strings.settings.title}</DialogTitle>
-        </DialogHeader>
+    <section className="space-y-4 rounded-xl bg-card p-5">
+      <h3 className="flex items-center gap-2 font-heading text-base">
+        <GithubLogo className="size-4" />
+        {strings.settings.github}
+      </h3>
 
-        <section className="space-y-3 border-b border-border/70 pb-4">
-          <h3 className="flex items-center gap-2 font-heading text-[18px]">
-            <GithubLogo className="size-4" />
-            {strings.settings.github}
-          </h3>
-
-          {connection ? (
-            <>
-              <div className="space-y-2.5 rounded-lg border border-border/70 bg-card/40 p-3 text-[13px]">
-                <p>
-                  {strings.settings.connectedAs}{" "}
-                  <strong className="font-medium">{connection.login}</strong>
-                </p>
-                <ul className="flex flex-wrap gap-1.5">
-                  {connection.owners.map((owner) => (
-                    <li
-                      key={owner}
-                      className="rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-[10.5px]"
-                    >
-                      {owner}
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => void disconnect()}
-                  disabled={pending}
+      {connection ? (
+        <>
+          <div className="space-y-3 text-[13px]">
+            <p>
+              {strings.settings.connectedAs}{" "}
+              <strong className="font-medium">{connection.login}</strong>
+            </p>
+            <ul className="flex flex-wrap gap-1.5">
+              {connection.owners.map((owner) => (
+                <li
+                  key={owner}
+                  className="rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 font-mono text-[10.5px]"
                 >
-                  {strings.settings.disconnect}
-                </Button>
-              </div>
+                  {owner}
+                </li>
+              ))}
+            </ul>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => void disconnect()}
+              disabled={pending}
+            >
+              {strings.settings.disconnect}
+            </Button>
+          </div>
 
-              <Disclosure title={strings.settings.changeToken}>
-                <div className="space-y-3">
-                  <GithubOAuthLogin onChanged={onChanged} />
-                  {tokenForm}
-                </div>
-              </Disclosure>
-            </>
-          ) : (
-            <>
-              <p className="text-[13px] text-muted-foreground">
-                {strings.settings.noConnection}
-              </p>
+          <Disclosure title={strings.settings.changeToken}>
+            <div className="space-y-3">
               <GithubOAuthLogin onChanged={onChanged} />
-              <Disclosure title={strings.settings.useToken}>
-                {tokenForm}
-              </Disclosure>
-            </>
-          )}
-        </section>
+              {tokenForm}
+            </div>
+          </Disclosure>
+        </>
+      ) : (
+        <>
+          <p className="text-[13px] text-muted-foreground">
+            {strings.settings.noConnection}
+          </p>
+          <GithubOAuthLogin onChanged={onChanged} />
+          <Disclosure title={strings.settings.useToken}>
+            {tokenForm}
+          </Disclosure>
+        </>
+      )}
+    </section>
+  );
+}
 
-        <Disclosure title={strings.providers.title} className="mt-1">
+const sections = [
+  ["general", "General", SlidersHorizontalIcon],
+  ["providers", "Proveedores", CloudIcon],
+  ["vault", "Clave de bóveda", KeyRoundIcon],
+  ["updates", "Actualizaciones", RefreshCwIcon],
+] as const;
+
+export type SettingsTab = typeof sections[number][0];
+
+export function SettingsPage({ tab, onTabChange, onBack, connection, onChanged }: SettingsPageProps) {
+  const { theme, setTheme } = useTheme();
+  return (
+    <Tabs.Root value={tab} onValueChange={(value) => onTabChange(value as SettingsTab)} className="@container flex h-full flex-col">
+      <header className="shrink-0 space-y-4 bg-card/50 px-6 pb-3 pt-5 xl:px-8">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" aria-label="Volver" title="Volver" onClick={onBack}>
+            <ArrowLeftIcon />
+          </Button>
+          <h2 className="text-2xl">{strings.settings.title}</h2>
+        </div>
+        <Tabs.List aria-label="Ajustes" className="workspace-tabs max-w-full">
+          {sections.map(([id, label, Icon]) => (
+            <Tabs.Tab key={id} value={id} className="flex items-center gap-2 whitespace-nowrap text-[13px]">
+              <Icon aria-hidden="true" className="size-4" />
+              {label}
+            </Tabs.Tab>
+          ))}
+          <Tabs.Indicator className="workspace-indicator" />
+        </Tabs.List>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 xl:px-8">
+        <Tabs.Panel value="general" className="animate-enter grid items-start gap-4 @4xl:grid-cols-[1.4fr_1fr]">
+          <GithubSettings connection={connection} onChanged={onChanged} />
+          <section className="space-y-4 rounded-xl bg-card p-5">
+            <h3>Apariencia</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {(["light", "dark"] as const).map((mode) => (
+                <Button key={mode} size="lg" variant={theme === mode ? "default" : "secondary"}
+                  aria-pressed={theme === mode} onClick={() => setTheme(mode)}>
+                  {mode === "dark" ? <><MoonIcon />Oscuro</> : <><SunIcon />Claro</>}
+                </Button>
+              ))}
+            </div>
+          </section>
+        </Tabs.Panel>
+        <Tabs.Panel value="providers" className="animate-enter">
           <ProviderSettings />
-        </Disclosure>
-      </DialogContent>
-    </Dialog>
+        </Tabs.Panel>
+        <Tabs.Panel value="vault" className="animate-enter">
+          <VaultSettings />
+        </Tabs.Panel>
+        <Tabs.Panel value="updates" className="animate-enter max-w-3xl rounded-xl bg-card p-5">
+          <UpdaterSection />
+        </Tabs.Panel>
+      </div>
+    </Tabs.Root>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PlusIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -25,9 +26,11 @@ const supported: ProviderId[] = [
 function ProviderRow({
   id,
   info,
+  onConnected,
 }: {
   id: ProviderId;
-  info: ProviderInfo | undefined;
+  info?: ProviderInfo;
+  onConnected?: () => void;
 }) {
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +41,7 @@ function ProviderRow({
     () => {
       toast.success(strings.providers.connectToast);
       setToken("");
+      onConnected?.();
     },
   );
   const disconnect = useProviderAction(
@@ -62,13 +66,13 @@ function ProviderRow({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b py-3 last:border-b-0">
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-card p-4">
       <div className="min-w-40">
-        <p className="flex items-center gap-1.5 text-sm font-medium">
+        <p className="flex items-center gap-1.5 text-sm font-semibold">
           <ProviderIcon provider={id} className="size-3.5" />
           {providerLabels[id]}
         </p>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[11px] text-muted-foreground">
           {info?.hasToken
             ? `${strings.providers.connectedAs} ${info.accountLabel ?? "—"}`
             : strings.providers.notConnected}
@@ -76,7 +80,7 @@ function ProviderRow({
         <button
           type="button"
           onClick={() => void openUrl(providerTokenUrls[id])}
-          className="mt-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+          className="mt-0.5 text-[10.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
         >
           {strings.providers.getToken}
         </button>
@@ -137,27 +141,67 @@ function ProviderRow({
 
 export function ProviderSettings() {
   const providers = useProviders();
+  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState<ProviderId | null>(null);
+  const connected = providers.data?.filter((item) => item.hasToken) ?? [];
+  const available = supported.filter((id) => !connected.some((item) => item.id === id));
+  function closePicker() {
+    setAdding(false);
+    setSelected(null);
+  }
   const detected = useQuery({
+    enabled: adding,
     queryKey: ["providers", "detected"],
     queryFn: api.providersDetect,
     staleTime: 60_000,
   });
   const importDetected = useProviderAction(
     (providerId: ProviderId) => api.providersImportDetected(providerId),
-    () => toast.success(strings.providers.connectToast),
+    () => {
+      toast.success(strings.providers.connectToast);
+      closePicker();
+    },
   );
+  const suggestions = detected.data?.filter((item) => available.includes(item.provider)) ?? [];
+
+  if (providers.isLoading) return <LoadingState className="p-0" />;
+  if (providers.isError) {
+    return <ErrorState error={providers.error} onRetry={() => void providers.refetch()} />;
+  }
 
   return (
     <section className="space-y-3">
-      <h3 className="text-sm font-medium">{strings.providers.title}</h3>
-
-      {detected.data && detected.data.length > 0 ? (
-        <div className="rounded-lg bg-muted/30 p-3">
-          <p className="text-xs font-medium">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3>{connected.length ? "Proveedores conectados" : "Sin proveedores conectados"}</h3>
+        {available.length > 0 && (
+          <Button aria-expanded={adding} variant={adding ? "secondary" : "default"}
+            onClick={() => adding ? closePicker() : setAdding(true)}>
+            {!adding && <PlusIcon aria-hidden="true" />}
+            {adding ? "Cancelar" : "Añadir proveedor"}
+          </Button>
+        )}
+      </div>
+      {adding && available.length > 0 && (
+        <div className="animate-enter space-y-3 rounded-xl bg-card p-4">
+          <div className="flex flex-wrap gap-2">
+            {available.map((id) => (
+              <Button key={id} variant={selected === id ? "secondary" : "outline"}
+                aria-pressed={selected === id} onClick={() => setSelected(id)}>
+                <ProviderIcon provider={id} className="size-4" />
+                {providerLabels[id]}
+              </Button>
+            ))}
+          </div>
+          {selected && available.includes(selected) && (
+            <ProviderRow key={selected} id={selected} onConnected={closePicker} />
+          )}
+      {suggestions.length > 0 ? (
+        <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
+          <p className="text-[11.5px] font-medium">
             {strings.providers.detectedTitle}
           </p>
           <ul className="mt-2 space-y-1">
-            {detected.data.map((item) => (
+            {suggestions.map((item) => (
               <li
                 key={item.provider}
                 className="flex flex-wrap items-center gap-2 text-xs"
@@ -180,30 +224,20 @@ export function ProviderSettings() {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground">
             {strings.providers.detectedHint}
           </p>
         </div>
       ) : null}
 
-      {providers.isLoading ? <LoadingState className="p-0" /> : null}
-      {providers.isError ? (
-        <ErrorState
-          error={providers.error}
-          onRetry={() => void providers.refetch()}
-        />
-      ) : null}
+        </div>
+      )}
 
-      {supported.map((id) => (
-        <ProviderRow
-          key={id}
-          id={id}
-          info={providers.data?.find((provider) => provider.id === id)}
-        />
-      ))}
-      <p className="text-xs text-muted-foreground">
-        {strings.providers.hint}
-      </p>
+      <div className="grid gap-3 @4xl:grid-cols-2">
+        {connected.map((info) => (
+          <ProviderRow key={info.id} id={info.id} info={info} />
+        ))}
+      </div>
     </section>
   );
 }

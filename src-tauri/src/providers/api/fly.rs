@@ -178,6 +178,7 @@ impl DeployProvider for Fly {
 
         let Some(release) = release else {
             return Ok(DeploySnapshot {
+                cancel_id: None,
                 state: DeployState::Unknown,
                 deploy_url: Some(format!("https://{}.fly.dev", target.id)),
                 commit_sha: None,
@@ -199,6 +200,7 @@ impl DeployProvider for Fly {
         };
 
         Ok(DeploySnapshot {
+            cancel_id: None,
             state,
             deploy_url: Some(format!("https://{}.fly.dev", target.id)),
             commit_sha: None,

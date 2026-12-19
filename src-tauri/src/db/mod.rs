@@ -52,6 +52,8 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../../migrations/0001_init.sql")),
         M::up(include_str!("../../migrations/0002_provider_config.sql")),
         M::up(include_str!("../../migrations/0003_remove_firebase.sql")),
+        M::up(include_str!("../../migrations/0004_project_icon.sql")),
+        M::up(include_str!("../../migrations/0005_vault.sql")),
     ])
 }
 
@@ -77,6 +79,8 @@ pub struct ProjectRow {
     pub github_id: Option<i64>,
     pub created_at: String,
     pub last_opened_at: Option<String>,
+    /// Icono elegido a mano por el usuario; `None` usa el logo detectado.
+    pub icon_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]

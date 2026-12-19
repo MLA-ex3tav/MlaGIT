@@ -112,6 +112,7 @@ describe("GithubTab", () => {
     await user.click(
       await screen.findByRole("tab", { name: /releases/i }),
     );
+    await user.click(screen.getByRole("button", { name: /nueva release/i }));
     await user.click(screen.getByRole("button", { name: /^crear$/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/tag/i);

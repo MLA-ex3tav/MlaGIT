@@ -10,7 +10,8 @@ use serde::Deserialize;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
-    BuildInfo, BuildResult, CompiledVersion, ReleaseAsset, SigningCandidate, UpdateSimulation,
+    BuildInfo, BuildResult, BuildTarget, CompiledVersion, ReleaseAsset, SigningCandidate,
+    UpdateSimulation,
 };
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -109,7 +110,8 @@ const UNKNOWN: Framework = Framework {
 pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
     let package = read_package_json(project_path);
     let package_manager = package_manager(project_path);
-    let framework = detect_framework(project_path, package.as_ref());
+    let frameworks = detect_frameworks(project_path, package.as_ref());
+    let framework = frameworks.first().copied().unwrap_or(UNKNOWN);
     let detected_build_command = build_command(project_path, framework, package.as_ref(), package_manager);
     let detected_dev_command = dev_command(project_path, framework, package.as_ref(), package_manager);
     let detected_dev_url = dev_url(project_path, framework, package.as_ref());
@@ -122,9 +124,9 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         detected_build_command.as_deref(),
         detected_port,
     );
-    let build_command = environment.commands.build.clone().or(detected_build_command);
-    let dev_command = environment.commands.dev.clone().or(detected_dev_command);
-    let dev_url = if let Some(port) = environment.port {
+    let final_build_command = environment.commands.build.clone().or(detected_build_command);
+    let final_dev_command = environment.commands.dev.clone().or(detected_dev_command);
+    let final_dev_url = if let Some(port) = environment.port {
         if detected_port == Some(port) {
             detected_dev_url
         } else {
@@ -177,6 +179,36 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
         Vec::new()
     };
 
+    let targets = frameworks
+        .iter()
+        .map(|candidate| {
+            let candidate_build =
+                build_command(project_path, *candidate, package.as_ref(), package_manager);
+            let candidate_dev =
+                dev_command(project_path, *candidate, package.as_ref(), package_manager);
+            let candidate_url = dev_url(project_path, *candidate, package.as_ref());
+            let candidate_native = matches!(
+                candidate.id,
+                "tauri" | "electron" | "capacitor" | "expo" | "react-native" | "flutter"
+            );
+            let candidate_web_framework = matches!(
+                candidate.id,
+                "next" | "nuxt" | "astro" | "sveltekit" | "remix" | "gatsby" | "vite"
+            );
+            let candidate_is_web = candidate_web_framework
+                || (!candidate_native && (!web_providers.is_empty() || web_config));
+            BuildTarget {
+                kind: candidate.id.to_string(),
+                framework: candidate.label.to_string(),
+                build_command: candidate_build,
+                dev_command: candidate_dev,
+                dev_url: candidate_url,
+                is_web: candidate_is_web,
+                requires_signing: candidate.id == "tauri" && requires_signing,
+            }
+        })
+        .collect::<Vec<_>>();
+
     BuildInfo {
         version: package
             .as_ref()
@@ -185,9 +217,9 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
             .or_else(|| pubspec_version(project_path)),
         kind: framework.id.to_string(),
         framework: framework.label.to_string(),
-        build_command,
-        dev_command,
-        dev_url,
+        build_command: final_build_command,
+        dev_command: final_dev_command,
+        dev_url: final_dev_url,
         is_web,
         web_providers,
         requires_signing,
@@ -208,7 +240,44 @@ pub fn detect(project_path: &Path, links: &[ProviderId]) -> BuildInfo {
             })
             .collect(),
         environment,
+        targets: Some(targets),
     }
+}
+
+/// Cambia el `BuildInfo` detectado al target elegido por el usuario (Tauri,
+/// Electron, etc.) antes de testear, compilar o publicar.
+pub fn apply_target(info: &mut BuildInfo, kind: Option<&str>) -> AppResult<()> {
+    let Some(kind) = kind.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(());
+    };
+    let targets = info.targets.as_deref().unwrap_or(&[]);
+    let target = targets
+        .iter()
+        .find(|target| target.kind == kind)
+        .cloned()
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorCode::Config,
+                format!("el proyecto no tiene la versión '{kind}'"),
+            )
+        })?;
+    info.kind = target.kind;
+    info.framework = target.framework;
+    info.build_command = target.build_command.clone();
+    info.dev_command = target.dev_command.clone();
+    info.dev_url = target.dev_url.clone();
+    info.is_web = target.is_web;
+    info.requires_signing = target.requires_signing;
+    info.environment.commands.dev = target.dev_command;
+    info.environment.commands.build = target.build_command;
+    if let Some(port) = info
+        .dev_url
+        .as_deref()
+        .and_then(crate::env::manifest::port_from_url)
+    {
+        info.environment.port = Some(port);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -305,24 +374,52 @@ pub fn last_compiled(project_path: &Path) -> Option<CompiledBuild> {
 /// archived file names (they are already the release names). Empty when that
 /// build was never archived.
 pub fn archived_release_assets(project_path: &Path, version: &str) -> Vec<ReleaseAsset> {
+    archived_release_assets_for(project_path, version, None)
+}
+
+/// Como [`archived_release_assets`], pero limitado al target indicado cuando
+/// el manifiesto guarda varias versiones (Tauri/Electron) bajo la misma versión.
+pub fn archived_release_assets_for(
+    project_path: &Path,
+    version: &str,
+    kind: Option<&str>,
+) -> Vec<ReleaseAsset> {
     let clean = version.trim().trim_start_matches('v');
     if clean.is_empty() {
         return Vec::new();
     }
     let directory = project_path.join("MlaGIT").join(clean);
-    let names: Vec<String> =
-        if let Ok(raw) = std::fs::read_to_string(directory.join("manifest.json")) {
-            serde_json::from_str::<serde_json::Value>(&raw)
-                .ok()
-                .and_then(|value| value.get("artifacts")?.as_array().cloned())
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| item.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
+    let manifest = std::fs::read_to_string(directory.join("manifest.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let target_names = kind.and_then(|kind| {
+        manifest
+            .as_ref()?
+            .get("targets")?
+            .get(kind)?
+            .get("artifacts")?
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect::<Vec<_>>()
+            })
+    });
+    let names: Vec<String> = if let Some(names) = target_names {
+        names
+    } else if let Some(value) = manifest {
+        value
+            .get("artifacts")
+            .and_then(|items| items.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
             std::fs::read_dir(&directory)
                 .map(|entries| {
                     entries
@@ -810,63 +907,73 @@ pub async fn simulate_update(
     report
 }
 
-fn detect_framework(
+fn detect_frameworks(
     project_path: &Path,
     package: Option<&PackageJson>,
-) -> Framework {
+) -> Vec<Framework> {
     if has_flutter(project_path) {
-        return FLUTTER;
+        return vec![FLUTTER];
     }
+
+    let mut frameworks = Vec::new();
     if project_path.join("src-tauri/tauri.conf.json").is_file() {
-        return TAURI;
+        frameworks.push(TAURI);
+    }
+    if package.is_some_and(|package| is_electron_project(package)) {
+        frameworks.push(ELECTRON);
+    }
+    if !frameworks.is_empty() {
+        return frameworks;
     }
 
     if let Some(package) = package {
-        if has_dep(package, "electron")
-            || has_dep(package, "electron-builder")
-            || has_dep(package, "@electron-forge/cli")
-            || package.scripts.contains_key("electron")
-        {
-            return ELECTRON;
-        }
         if has_dep(package, "@capacitor/core") || has_capacitor_config(project_path) {
-            return CAPACITOR;
+            return vec![CAPACITOR];
         }
         if has_dep(package, "expo") {
-            return EXPO;
+            return vec![EXPO];
         }
         if has_dep(package, "react-native") {
-            return REACT_NATIVE;
+            return vec![REACT_NATIVE];
         }
         if has_dep(package, "next") {
-            return NEXT;
+            return vec![NEXT];
         }
         if has_dep(package, "nuxt") {
-            return NUXT;
+            return vec![NUXT];
         }
         if has_dep(package, "astro") {
-            return ASTRO;
+            return vec![ASTRO];
         }
         if has_dep(package, "@sveltejs/kit") {
-            return SVELTEKIT;
+            return vec![SVELTEKIT];
         }
         if has_dep(package, "@remix-run/dev") || has_dep(package, "remix") {
-            return REMIX;
+            return vec![REMIX];
         }
         if has_dep(package, "gatsby") {
-            return GATSBY;
+            return vec![GATSBY];
         }
         if has_dep(package, "vite") {
-            return VITE;
+            return vec![VITE];
         }
-        return NODE;
+        return vec![NODE];
     }
 
     if project_path.join("Cargo.toml").is_file() {
-        RUST
+        vec![RUST]
     } else {
-        UNKNOWN
+        vec![UNKNOWN]
     }
+}
+
+fn is_electron_project(package: &PackageJson) -> bool {
+    has_dep(package, "electron")
+        || has_dep(package, "electron-builder")
+        || has_dep(package, "@electron-forge/cli")
+        || package.scripts.keys().any(|name| {
+            name == "electron" || name.starts_with("electron:") || name.starts_with("electron-")
+        })
 }
 
 fn build_command(
@@ -895,8 +1002,23 @@ fn build_command(
             })
         }),
         "electron" => package.and_then(|package| {
-            first_script(package, &["dist", "make", "package", "build"])
-                .map(|script| format!("{package_manager} run {script}"))
+            first_script(
+                package,
+                &[
+                    "electron:build",
+                    "electron-build",
+                    "electron:dist",
+                    "electron:package",
+                    "build:electron",
+                    "dist:electron",
+                    "dist",
+                    "make",
+                    "package",
+                    "build:win",
+                    "build",
+                ],
+            )
+            .map(|script| format!("{package_manager} run {script}"))
         }),
         _ => package.and_then(|package| {
             package
@@ -929,7 +1051,16 @@ fn dev_command(
                 "cargo tauri dev".to_string()
             },
         ),
-        "electron" => script(&["dev", "start"]).or_else(|| Some("npx electron .".to_string())),
+        "electron" => script(&[
+            "electron:dev",
+            "electron-dev",
+            "dev:electron",
+            "dev:desktop",
+            "dev",
+            "start",
+            "electron",
+        ])
+        .or_else(|| Some("npx electron .".to_string())),
         "flutter" => Some("flutter run".to_string()),
         "capacitor" => Some("npx cap run android".to_string()),
         "expo" => script(&["start", "dev"]).or_else(|| Some("npx expo start".to_string())),
@@ -952,21 +1083,30 @@ fn dev_url(
     framework: Framework,
     package: Option<&PackageJson>,
 ) -> Option<String> {
-    if let Ok(raw) = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
-            if let Some(url) = value.pointer("/build/devUrl").and_then(|url| url.as_str()) {
-                if !url.trim().is_empty() {
-                    return Some(url.trim().to_string());
+    if framework.id == "tauri" {
+        if let Ok(raw) = std::fs::read_to_string(project_path.join("src-tauri/tauri.conf.json")) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(url) = value.pointer("/build/devUrl").and_then(|url| url.as_str()) {
+                    if !url.trim().is_empty() {
+                        return Some(url.trim().to_string());
+                    }
                 }
             }
         }
     }
 
     let port_from_script = package.and_then(|package| {
-        ["dev", "start", "serve"]
-            .iter()
-            .find_map(|name| package.scripts.get(*name))
-            .and_then(|script| port_in_text(script))
+        [
+            "electron:dev",
+            "electron-dev",
+            "dev:electron",
+            "dev",
+            "start",
+            "serve",
+        ]
+        .iter()
+        .find_map(|name| package.scripts.get(*name))
+        .and_then(|script| port_in_text(script))
     });
     if let Some(port) = port_from_script {
         return Some(format!("http://localhost:{port}"));
@@ -1076,6 +1216,19 @@ fn first_script(package: &PackageJson, candidates: &[&str]) -> Option<String> {
         .map(|script| (*script).to_string())
 }
 
+pub(crate) fn capacitor_web_command(path: &Path) -> Option<String> {
+    let package = read_package_json(path)?;
+    let manager = package_manager(path);
+    for name in ["dev", "start", "serve"] {
+        if let Some(script) = package.scripts.get(name) {
+            if !script.contains("cap run") && !script.contains("capacitor run") {
+                return Some(format!("{manager} run {name}"));
+            }
+        }
+    }
+    has_dep(&package, "vite").then(|| "npx --no-install vite".to_string())
+}
+
 /// Typecheck and lint commands worth running before a web deploy.
 pub fn extra_checks(project_path: &Path) -> Vec<(String, String)> {
     let Some(package) = read_package_json(project_path) else {
@@ -1180,11 +1333,100 @@ fn pubspec_version(project_path: &Path) -> Option<String> {
     })
 }
 
+pub struct BuildProgressState {
+    percent: u8,
+    stage: String,
+    detail: Option<String>,
+    crates_compiled: u32,
+    gradle_tasks: u32,
+    lines_seen: u32,
+}
+
+impl BuildProgressState {
+    fn new() -> Self {
+        Self {
+            percent: 16,
+            stage: "Compilando proyecto…".to_string(),
+            detail: None,
+            crates_compiled: 0,
+            gradle_tasks: 0,
+            lines_seen: 0,
+        }
+    }
+
+    fn feed(&mut self, line: &str) -> bool {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        self.lines_seen = self.lines_seen.saturating_add(1);
+        let prev = (self.percent, self.stage.clone(), self.detail.clone());
+        let lower = trimmed.to_ascii_lowercase();
+
+        if lower.contains("transforming") || lower.contains("building client environment") || lower.contains("creating an optimized production build") {
+            self.percent = self.percent.max(24);
+            self.stage = "Compilando frontend…".to_string();
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if lower.contains("rendering chunks") || lower.contains("computing gzip") || lower.contains("collecting page data") {
+            self.percent = self.percent.max(36);
+            self.stage = "Empaquetando frontend…".to_string();
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if lower.contains("built in ") || lower.contains("compiled successfully") {
+            self.percent = self.percent.max(44);
+            self.stage = "Frontend compilado".to_string();
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if trimmed.starts_with("Compiling ") {
+            self.crates_compiled = self.crates_compiled.saturating_add(1);
+            let next = (46 + (self.crates_compiled / 2).min(36)).min(82) as u8;
+            self.percent = self.percent.max(next);
+            self.stage = format!("Compilando Rust ({})…", self.crates_compiled);
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if trimmed.starts_with("Finished ") {
+            self.percent = self.percent.max(85);
+            self.stage = "Binario compilado".to_string();
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if lower.contains("bundling ")
+            || lower.contains("running makensis")
+            || lower.contains("running candle")
+            || lower.contains("running light")
+            || lower.contains("signing ")
+            || lower.contains("creating updater")
+        {
+            self.percent = self.percent.max(90);
+            self.stage = "Generando instaladores…".to_string();
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if trimmed.starts_with("> Task :") {
+            self.gradle_tasks = self.gradle_tasks.saturating_add(1);
+            let next = (24 + (self.gradle_tasks * 2).min(64)).min(88) as u8;
+            self.percent = self.percent.max(next);
+            self.stage = "Compilando app móvil…".to_string();
+            self.detail = Some(trimmed.chars().take(120).collect());
+        } else if self.lines_seen % 12 == 0 && self.percent < 78 {
+            self.percent = (self.percent + 2).min(78);
+        }
+
+        prev.0 != self.percent || prev.1 != self.stage || prev.2 != self.detail
+    }
+}
+
 pub fn run(
     project_path: &Path,
     command: &str,
     env: &[(String, String)],
-) -> AppResult<BuildResult> {    let log_path = std::env::temp_dir().join(format!(
+) -> AppResult<BuildResult> {
+    run_with_progress(project_path, command, env, |_, _, _| {})
+}
+
+pub fn run_with_progress<F>(
+    project_path: &Path,
+    command: &str,
+    env: &[(String, String)],
+    on_progress: F,
+) -> AppResult<BuildResult>
+where
+    F: Fn(u8, &str, Option<&str>),
+{
+    let log_path = std::env::temp_dir().join(format!(
         "mlagit-build-{}.log",
         uuid::Uuid::new_v4()
     ));
@@ -1213,7 +1455,40 @@ pub fn run(
             .with_details(err.to_string())
     })?;
 
+    let mut progress = BuildProgressState::new();
+    let mut read_offset: u64 = 0;
+    let mut partial = String::new();
+    on_progress(progress.percent, &progress.stage, progress.detail.as_deref());
+
+    let drain_log = |offset: &mut u64,
+                     buf_str: &mut String,
+                     state: &mut BuildProgressState| {
+        let Ok(mut file) = std::fs::File::open(&log_path) else {
+            return;
+        };
+        use std::io::{Read, Seek, SeekFrom};
+        if file.seek(SeekFrom::Start(*offset)).is_err() {
+            return;
+        }
+        let mut chunk = Vec::new();
+        if let Ok(n) = file.read_to_end(&mut chunk) {
+            if n == 0 {
+                return;
+            }
+            *offset += n as u64;
+            buf_str.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(pos) = buf_str.find(['\n', '\r']) {
+                let line = buf_str[..pos].to_string();
+                buf_str.drain(..=pos);
+                if state.feed(&line) {
+                    on_progress(state.percent, &state.stage, state.detail.as_deref());
+                }
+            }
+        }
+    };
+
     let status = loop {
+        drain_log(&mut read_offset, &mut partial, &mut progress);
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() > BUILD_TIMEOUT => {
@@ -1236,6 +1511,7 @@ pub fn run(
             }
         }
     };
+    drain_log(&mut read_offset, &mut partial, &mut progress);
 
     let output = read_tail(&log_path);
     let _ = std::fs::remove_file(&log_path);
@@ -1687,12 +1963,99 @@ pub fn archive_artifacts(
     assets: &[ReleaseAsset],
     output: &str,
 ) -> AppResult<std::path::PathBuf> {
+    archive_artifacts_for(project_path, version, None, assets, output)
+}
+
+/// Archiva los artefactos de un target. Si el proyecto tiene varios (Tauri y
+/// Electron), conserva en `MlaGIT/<version>/` los artefactos de los otros
+/// targets y registra cada uno en `manifest.json` bajo `targets`.
+pub fn archive_artifacts_for(
+    project_path: &Path,
+    version: Option<&str>,
+    kind: Option<&str>,
+    assets: &[ReleaseAsset],
+    output: &str,
+) -> AppResult<std::path::PathBuf> {
     let version = sanitize_version(version);
     let directory = project_path.join("MlaGIT").join(&version);
-    if directory.exists() {
+    let Some(kind) = kind.map(str::trim).filter(|value| !value.is_empty()) else {
+        if directory.exists() {
+            std::fs::remove_dir_all(&directory)?;
+        }
+        std::fs::create_dir_all(&directory)?;
+
+        let mut copied = Vec::new();
+        for asset in assets {
+            if !asset.path.is_file() {
+                continue;
+            }
+            std::fs::copy(&asset.path, directory.join(&asset.name))?;
+            copied.push(asset.name.clone());
+        }
+
+        std::fs::write(directory.join("build.log"), output)?;
+
+        let manifest = serde_json::json!({
+            "version": version,
+            "builtAt": chrono::Utc::now().to_rfc3339(),
+            "artifacts": copied,
+        });
+        std::fs::write(
+            directory.join("manifest.json"),
+            serde_json::to_string_pretty(&manifest)?,
+        )?;
+
+        ensure_git_excluded(project_path, "MlaGIT/")?;
+        return Ok(directory);
+    };
+
+    let existing = std::fs::read_to_string(directory.join("manifest.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let mut targets: serde_json::Map<String, serde_json::Value> = existing
+        .as_ref()
+        .and_then(|value| value.get("targets"))
+        .and_then(|value| value.as_object())
+        .cloned()
+        .unwrap_or_default();
+
+    if targets.is_empty() && directory.exists() {
         std::fs::remove_dir_all(&directory)?;
     }
     std::fs::create_dir_all(&directory)?;
+
+    let previous_names: Vec<String> = targets
+        .get(kind)
+        .and_then(|value| value.get("artifacts"))
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let other_names: Vec<String> = targets
+        .iter()
+        .filter(|(target, _)| target.as_str() != kind)
+        .flat_map(|(_, value)| {
+            value
+                .get("artifacts")
+                .and_then(|items| items.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    for name in previous_names {
+        if !other_names.contains(&name) {
+            let _ = std::fs::remove_file(directory.join(&name));
+        }
+    }
 
     let mut copied = Vec::new();
     for asset in assets {
@@ -1703,12 +2066,31 @@ pub fn archive_artifacts(
         copied.push(asset.name.clone());
     }
 
-    std::fs::write(directory.join("build.log"), output)?;
+    let built_at = chrono::Utc::now().to_rfc3339();
+    targets.insert(
+        kind.to_string(),
+        serde_json::json!({
+            "builtAt": built_at,
+            "artifacts": copied,
+        }),
+    );
+    let mut all_artifacts: Vec<String> = Vec::new();
+    for value in targets.values() {
+        if let Some(items) = value.get("artifacts").and_then(|items| items.as_array()) {
+            for item in items.iter().filter_map(|item| item.as_str()) {
+                if !all_artifacts.iter().any(|name| name == item) {
+                    all_artifacts.push(item.to_string());
+                }
+            }
+        }
+    }
 
+    std::fs::write(directory.join("build.log"), output)?;
     let manifest = serde_json::json!({
         "version": version,
-        "builtAt": chrono::Utc::now().to_rfc3339(),
-        "artifacts": copied,
+        "builtAt": built_at,
+        "artifacts": all_artifacts,
+        "targets": targets,
     });
     std::fs::write(
         directory.join("manifest.json"),
@@ -2038,6 +2420,61 @@ mod tests {
             info.build_command.as_deref(),
             Some("npm run tauri build")
         );
+    }
+
+    #[test]
+    fn detects_tauri_and_electron_targets_in_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("package.json"),
+            package_with(
+                "",
+                r#""electron":"1","vite":"1""#,
+                r#""tauri":"tauri","electron:dev":"electron .","electron:build":"electron-builder","build":"vite build""#,
+            ),
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src-tauri")).unwrap();
+        fs::write(
+            dir.path().join("src-tauri/tauri.conf.json"),
+            r#"{"build":{"devUrl":"http://localhost:1420"}}"#,
+        )
+        .unwrap();
+
+        let mut info = detect(dir.path(), &[]);
+        assert_eq!(info.kind, "tauri");
+        let targets = info.targets.clone().unwrap();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].kind, "tauri");
+        assert_eq!(targets[0].dev_command.as_deref(), Some("npm run tauri dev"));
+        assert_eq!(targets[0].dev_url.as_deref(), Some("http://localhost:1420"));
+        assert_eq!(targets[1].kind, "electron");
+        assert_eq!(
+            targets[1].build_command.as_deref(),
+            Some("npm run electron:build")
+        );
+        assert_eq!(
+            targets[1].dev_command.as_deref(),
+            Some("npm run electron:dev")
+        );
+        assert!(!targets[1].is_web);
+
+        apply_target(&mut info, Some("electron")).unwrap();
+        assert_eq!(info.kind, "electron");
+        assert_eq!(
+            info.build_command.as_deref(),
+            Some("npm run electron:build")
+        );
+        assert_eq!(
+            info.environment.commands.dev.as_deref(),
+            Some("npm run electron:dev")
+        );
+        assert!(!info.requires_signing);
+
+        apply_target(&mut info, Some("tauri")).unwrap();
+        assert_eq!(info.kind, "tauri");
+        assert_eq!(info.build_command.as_deref(), Some("npm run tauri build"));
+        assert!(apply_target(&mut info, Some("desconocido")).is_err());
     }
 
     #[test]
@@ -2468,6 +2905,47 @@ mod tests {
         let exclude =
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("MlaGIT/").count(), 1);
+    }
+
+    #[test]
+    fn keeps_both_targets_artifacts_under_the_same_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let tauri_asset = dir.path().join("tauri-installer.exe");
+        let electron_asset = dir.path().join("electron-installer.exe");
+        fs::write(&tauri_asset, "tauri").unwrap();
+        fs::write(&electron_asset, "electron").unwrap();
+
+        let archived = archive_artifacts_for(
+            dir.path(),
+            Some("1.2.0"),
+            Some("tauri"),
+            &[ReleaseAsset {
+                path: tauri_asset,
+                name: "app-1.2.0.exe".to_string(),
+            }],
+            "tauri build",
+        )
+        .unwrap();
+        archive_artifacts_for(
+            dir.path(),
+            Some("1.2.0"),
+            Some("electron"),
+            &[ReleaseAsset {
+                path: electron_asset,
+                name: "App-Setup-1.2.0.exe".to_string(),
+            }],
+            "electron build",
+        )
+        .unwrap();
+
+        assert!(archived.join("app-1.2.0.exe").is_file());
+        assert!(archived.join("App-Setup-1.2.0.exe").is_file());
+        let tauri = archived_release_assets_for(dir.path(), "1.2.0", Some("tauri"));
+        assert_eq!(tauri.len(), 1);
+        assert_eq!(tauri[0].name, "app-1.2.0.exe");
+        let electron = archived_release_assets_for(dir.path(), "1.2.0", Some("electron"));
+        assert_eq!(electron.len(), 1);
+        assert_eq!(electron[0].name, "App-Setup-1.2.0.exe");
     }
 
     #[test]

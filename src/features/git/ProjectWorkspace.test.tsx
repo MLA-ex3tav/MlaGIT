@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { usePreviewStore } from "@/features/publish/preview-store";
+import { useProjectTasksStore } from "@/features/publish/project-tasks-store";
 import { ProjectWorkspace } from "./ProjectWorkspace";
 
 vi.mock("@/features/publish/hooks", () => ({ usePublishInfo: () => ({}) }));
@@ -61,4 +62,38 @@ it("permite navegar con el teclado y conserva la sección activa al abrir el vis
   await user.click(screen.getByRole("button", { name: "Cerrar" }));
   expect(pane).not.toBeInTheDocument();
   expect(code).toHaveAttribute("aria-selected", "true");
+});
+
+it("abre y cierra la consola desde la cabecera del proyecto", async () => {
+  const user = userEvent.setup();
+  useProjectTasksStore.getState().reset();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ProjectWorkspace
+        project={{
+          id: "demo",
+          name: "Demo",
+          path: "C:/demo",
+          defaultBranch: "main",
+          githubOwner: null,
+          githubRepo: null,
+          remoteUrl: null,
+          createdAt: "2026-12-06T00:00:00Z",
+          lastOpenedAt: null,
+        }}
+        onRemoved={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Abrir consola" }));
+  expect(useProjectTasksStore.getState().console).toEqual({
+    open: true,
+    projectId: "demo",
+    projectName: "Demo",
+    tab: "terminal",
+  });
+
+  await user.click(screen.getByRole("button", { name: "Cerrar consola" }));
+  expect(useProjectTasksStore.getState().console.open).toBe(false);
 });

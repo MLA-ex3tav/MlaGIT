@@ -16,11 +16,11 @@ export function LoadingState({
     <div
       role="status"
       className={cn(
-        "flex items-center gap-2 p-4 text-sm text-muted-foreground",
+        "flex items-center gap-2 p-4 text-[12.5px] text-muted-foreground",
         className,
       )}
     >
-      <Loader2Icon className="size-4 animate-spin" />
+      <Loader2Icon className="size-3.5 animate-spin text-ring" />
       {label ?? strings.common.loading}
     </div>
   );
@@ -40,7 +40,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive",
+        "flex flex-wrap items-center gap-2 rounded-md border border-destructive/25 bg-destructive/8 p-3 text-[12.5px] text-destructive",
         className,
       )}
     >

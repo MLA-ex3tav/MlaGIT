@@ -8,6 +8,7 @@ pub mod projects;
 pub mod providers;
 pub mod publish;
 pub mod secrets;
+pub mod vault;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -45,6 +46,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::projects::projects_detections,
             commands::projects::projects_remove,
             commands::projects::projects_touch,
+            commands::projects::projects_relocate_missing,
+            commands::projects::projects_logos,
+            commands::projects::projects_set_icon,
             commands::github::github_connect,
             commands::github::github_connection,
             commands::github::github_device_start,
@@ -60,6 +64,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::github::github_rate_limit,
             commands::github::github_detect_cli,
             commands::github::github_import_cli,
+            commands::github::github_create_repo_for_project,
+            commands::git::git_init,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_commit_diff,
@@ -98,6 +104,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::publish::publish_dev_stop,
             commands::publish::publish_web_preview,
             commands::publish::preview_touch_cursor,
+            commands::publish::preview_round_corners,
+            commands::publish::preview_clear_cache,
             commands::web::web_preflight,
             commands::web::project_env_report,
             commands::web::project_env_compare,
@@ -126,12 +134,29 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::env::env_dependencies,
             commands::env::env_update_dependency,
             commands::env::env_update_dependencies,
+            commands::env::env_cleanup_scan,
+            commands::env::env_cleanup_run,
             commands::wireless::wireless_status,
             commands::wireless::wireless_pair,
             commands::wireless::wireless_connect,
             commands::wireless::wireless_disconnect,
             commands::wireless::wireless_run,
             commands::wireless::wireless_stop,
+            commands::wireless::wireless_qr_start,
+            commands::wireless::wireless_qr_poll,
+            commands::wireless::wireless_qr_cancel,
+            commands::vault::vault_list,
+            commands::vault::vault_sync,
+            commands::vault::vault_add_file,
+            commands::vault::vault_restore,
+            commands::vault::vault_remove_entry,
+            commands::vault::vault_export,
+            commands::vault::vault_import,
+            commands::vault::vault_passphrase_status,
+            commands::vault::vault_set_passphrase,
+            commands::vault::vault_reveal_entry,
+            commands::vault::vault_save_plain_entry,
+            commands::vault::vault_export_plain_folder,
         ])
         .typ::<Project>()
         .typ::<ProviderId>()
@@ -139,6 +164,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<GithubAccount>()
         .typ::<GithubConnectionDto>()
         .typ::<commands::projects::ProjectAdded>()
+        .typ::<commands::projects::ProjectLogo>()
         .typ::<Detection>()
         .typ::<Confidence>()
         .typ::<domain::git::WorktreeStatus>()
@@ -172,7 +198,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::publish::EnvironmentInfo>()
         .typ::<domain::publish::EnvironmentCommands>()
         .typ::<domain::publish::EnvSessionStatus>()
+        .typ::<domain::publish::BuildTarget>()
         .typ::<domain::publish::WirelessStatus>()
+        .typ::<domain::publish::WirelessQrPairing>()
+        .typ::<domain::publish::WirelessQrPoll>()
         .typ::<domain::publish::WirelessDevice>()
         .typ::<domain::publish::MdnsService>()
         .typ::<domain::publish::WirelessSessionStatus>()
@@ -189,7 +218,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<domain::publish::ProviderDeployResult>()
         .typ::<domain::publish::PublishProgress>()
         .typ::<env::dependencies::DependencyUpdateProgress>()
+        .typ::<env::cleanup::CleanupItem>()
+        .typ::<env::cleanup::CleanupReport>()
+        .typ::<env::cleanup::CleanupResult>()
         .typ::<env::dependencies::DependencyProgressItem>()
+        .typ::<vault::VaultEntry>()
+        .typ::<vault::VaultSyncResult>()
+        .typ::<vault::VaultRestoreResult>()
+        .typ::<vault::VaultExportResult>()
+        .typ::<vault::VaultRevealedEntry>()
         .typ::<domain::error::AppError>()
 }
 
@@ -221,6 +258,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(builder.invoke_handler())
         .on_page_load(move |webview, payload| {
             if webview.label().starts_with("web-preview-") {
@@ -254,6 +293,8 @@ pub fn run() {
                 let _ = crate::env::runtime::resolve_system_runtime("node");
             });
 
+            let vault_dir = data_dir.join("vault");
+
             app.manage(AppState {
                 db,
                 secrets,
@@ -261,6 +302,7 @@ pub fn run() {
                 allowlist: RwLock::new(allowlist),
                 preview_mobile,
                 terminals: Arc::new(commands::terminal::TerminalManager::new()),
+                vault_dir,
             });
 
             builder.mount_events(app);

@@ -17,14 +17,15 @@ import { strings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
 import { providerKeys, useDeploys } from "./hooks";
+import { CancelDeploymentButton } from "./CancelDeploymentButton";
 
 const stateTone: Record<DeployState, string> = {
-  success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
-  building: "border-amber-500/40 bg-amber-500/10 text-amber-400",
-  queued: "border-sky-500/40 bg-sky-500/10 text-sky-400",
-  failed: "border-red-500/40 bg-red-500/10 text-red-400",
-  canceled: "border-border bg-muted/40 text-muted-foreground",
-  unknown: "border-border bg-muted/40 text-muted-foreground",
+  success: "text-success",
+  building: "text-warning",
+  queued: "text-info",
+  failed: "text-destructive",
+  canceled: "text-muted-foreground",
+  unknown: "text-muted-foreground",
 };
 
 const stateLabel: Record<DeployState, string> = {
@@ -60,63 +61,73 @@ async function notifyFailure(card: DeployCard) {
   }
 }
 
-function DeployTile({ card }: { card: DeployCard }) {
+function DeployTile({ card, projectId }: { card: DeployCard; projectId: string }) {
   const createdAt = card.createdAt ? formatDateTime(card.createdAt) : null;
   const checkedAt = card.checkedAt
     ? `${strings.deploys.checked} ${formatDateTime(card.checkedAt)}`
     : null;
 
   return (
-    <article className="rounded-xl bg-muted/20 p-4">
-      <header className="flex items-start justify-between gap-2">
+    <article className="grid gap-4 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent/50 md:grid-cols-[190px_minmax(0,1fr)_auto] md:items-center">
+      <header className="flex min-w-0 items-start gap-2.5">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <ProviderIcon provider={card.provider} className="size-4" />
+        </span>
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <ProviderIcon provider={card.provider} />
-            <h3 className="text-sm font-semibold">
-              {providerLabels[card.provider]}
-            </h3>
-          </div>
-          <p className="truncate text-xs text-muted-foreground">
+          <h3 className="text-[13px] font-medium leading-tight">
+            {providerLabels[card.provider]}
+          </h3>
+          <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted-foreground">
             {card.externalLabel ?? "—"}
           </p>
         </div>
-        <span
+      </header>
+
+      <div className="min-w-0 space-y-1">
+        <p
+          title={checkedAt ?? undefined}
           className={cn(
-            "shrink-0 rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide",
+            "flex items-center gap-1.5 text-[11.5px]",
             stateTone[card.state],
           )}
         >
+          <span className="size-1.5 rounded-full bg-current" />
           {stateLabel[card.state]}
-        </span>
-      </header>
-
-      {!card.configured ? (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {strings.deploys.notConfigured}
-        </p>
-      ) : null}
-
-      {card.error ? (
-        <p className="mt-3 text-sm text-destructive">{card.error}</p>
-      ) : null}
-
-      {card.configured && !card.error ? (
-        <div className="mt-3 space-y-1">
-          {card.commitSha ? (
-            <p className="truncate font-mono text-xs">
-              {card.commitSha.slice(0, 7)}{" "}
-              <span className="font-sans text-muted-foreground">
-                {card.commitMessage ?? ""}
-              </span>
-            </p>
+          {createdAt ? (
+            <span className="text-muted-foreground">· {createdAt}</span>
           ) : null}
-          <p className="text-xs text-muted-foreground">
-            {[createdAt, checkedAt].filter(Boolean).join(" · ")}
-          </p>
-        </div>
-      ) : null}
+        </p>
 
-      <footer className="mt-3 flex gap-2">
+        {!card.configured ? (
+          <p className="text-[12px] text-muted-foreground">
+            {strings.deploys.notConfigured}
+          </p>
+        ) : null}
+
+        {card.error ? (
+          <p className="text-[12px] text-destructive">{card.error}</p>
+        ) : null}
+
+        {card.configured && !card.error ? (
+          <>
+            {card.commitSha ? (
+              <p className="truncate text-[12px]">
+                <span className="font-mono text-muted-foreground">
+                  {card.commitSha.slice(0, 7)}
+                </span>{" "}
+                <span className="text-muted-foreground">
+                  {card.commitMessage ?? ""}
+                </span>
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      <footer className="flex gap-2 md:justify-end">
+        {card.cancelId ? (
+          <CancelDeploymentButton key={card.cancelId} projectId={projectId} provider={card.provider} deploymentId={card.cancelId} />
+        ) : null}
         {card.deployUrl ? (
           <Button
             size="xs"
@@ -152,46 +163,51 @@ export function DeploysTab({ project }: { project: Project }) {
   }, [deploys.data]);
 
   return (
-    <div className="h-full overflow-auto p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-sm font-medium">{strings.deploys.title}</h2>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() =>
-            void queryClient.invalidateQueries({
-              queryKey: providerKeys.deploys(project.id),
-            })
-          }
-        >
-          {strings.deploys.refresh}
-        </Button>
-      </div>
-
-      {deploys.isLoading ? <LoadingState /> : null}
-      {deploys.isError ? (
-        <ErrorState
-          error={deploys.error}
-          onRetry={() => void deploys.refetch()}
-          className="mb-4"
-        />
-      ) : null}
-
-      {deploys.data && deploys.data.length === 0 ? (
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">
-            {strings.deploys.empty}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {strings.deploys.emptyHint}
-          </p>
+    <div className="h-full overflow-auto">
+      <div className="w-full animate-enter px-6 py-6 xl:px-8">
+        <div className="flex items-center justify-between gap-4 pb-1">
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {deploys.data
+              ? `${deploys.data.length} ${deploys.data.length === 1 ? "proveedor" : "proveedores"}`
+              : ""}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              void queryClient.invalidateQueries({
+                queryKey: providerKeys.deploys(project.id),
+              })
+            }
+          >
+            {strings.deploys.refresh}
+          </Button>
         </div>
-      ) : null}
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {deploys.data?.map((card) => (
-          <DeployTile key={card.provider} card={card} />
-        ))}
+        {deploys.isLoading ? <LoadingState className="py-6" /> : null}
+        {deploys.isError ? (
+          <ErrorState
+            error={deploys.error}
+            onRetry={() => void deploys.refetch()}
+            className="my-4"
+          />
+        ) : null}
+
+        {deploys.data && deploys.data.length === 0 ? (
+          <div className="py-10">
+            <p className="text-[13px] text-muted-foreground">
+              {strings.deploys.empty}
+            </p>
+          </div>
+        ) : null}
+
+        {deploys.data && deploys.data.length > 0 ? (
+          <div className="mt-4 space-y-3">
+            {deploys.data.map((card) => (
+              <DeployTile key={card.provider} card={card} projectId={project.id} />
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

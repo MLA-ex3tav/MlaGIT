@@ -87,8 +87,22 @@ pub async fn post_empty<T: serde::de::DeserializeOwned>(
     url: &str,
     provider: ProviderId,
 ) -> AppResult<T> {
-    let response = client
-        .post(url)
+    let response = send_without_body(client.post(url), token, provider).await?;
+    response.json::<T>().await.map_err(|err| {
+        AppError::new(
+            ErrorCode::Network,
+            format!("{}: respuesta de la API inválida", provider.display_name()),
+        )
+        .with_details(err.to_string())
+    })
+}
+
+pub async fn send_without_body(
+    request: reqwest::RequestBuilder,
+    token: &str,
+    provider: ProviderId,
+) -> AppResult<Response> {
+    let response = request
         .bearer_auth(token)
         .header("user-agent", "MlaGIT/0.1")
         .send()
@@ -101,14 +115,7 @@ pub async fn post_empty<T: serde::de::DeserializeOwned>(
             .retryable()
             .with_details(err.to_string())
         })?;
-    let response = ensure_success(response, provider).await?;
-    response.json::<T>().await.map_err(|err| {
-        AppError::new(
-            ErrorCode::Network,
-            format!("{}: respuesta de la API inválida", provider.display_name()),
-        )
-        .with_details(err.to_string())
-    })
+    ensure_success(response, provider).await
 }
 
 async fn ensure_success(

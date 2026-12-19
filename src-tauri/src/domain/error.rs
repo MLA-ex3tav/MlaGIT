@@ -9,6 +9,7 @@ pub type AppResult<T> = Result<T, AppError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
+    OperationCanceled,
     GitDetached,
     GitConflict,
     GitAuth,
@@ -30,6 +31,7 @@ pub enum ErrorCode {
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::OperationCanceled => "OPERATION_CANCELED",
             Self::GitDetached => "GIT_DETACHED",
             Self::GitConflict => "GIT_CONFLICT",
             Self::GitAuth => "GIT_AUTH",

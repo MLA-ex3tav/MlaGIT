@@ -15,6 +15,14 @@ pub struct ProjectAdded {
     pub detections: Vec<Detection>,
 }
 
+/// Logo found inside a project, already encoded as a `data:` URL.
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLogo {
+    pub project_id: String,
+    pub data_url: String,
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn projects_list(state: State<'_, AppState>) -> AppResult<Vec<Project>> {
@@ -35,6 +43,17 @@ pub async fn projects_add_local(
     let (row, detections) =
         blocking(move || service.add_local(Path::new(&path), init)).await?;
     let project = project_dto(&row);
+    {
+        let db = state.db.clone();
+        let secrets = state.secrets.clone();
+        let vault_dir = state.vault_dir.clone();
+        let pid = project.id.clone();
+        let root = std::path::PathBuf::from(&project.path);
+        tokio::task::spawn_blocking(move || {
+            let svc = crate::vault::VaultService::new(&db, secrets.as_ref(), vault_dir);
+            let _ = svc.sync(&pid, &root);
+        });
+    }
     let _ = app.emit("project://added", &project);
     Ok(ProjectAdded {
         project,
@@ -54,6 +73,17 @@ pub async fn projects_clone(
     let (row, detections) =
         blocking(move || service.clone_from_github(&repo_full_name, Path::new(&dest))).await?;
     let project = project_dto(&row);
+    {
+        let db = state.db.clone();
+        let secrets = state.secrets.clone();
+        let vault_dir = state.vault_dir.clone();
+        let pid = project.id.clone();
+        let root = std::path::PathBuf::from(&project.path);
+        tokio::task::spawn_blocking(move || {
+            let svc = crate::vault::VaultService::new(&db, secrets.as_ref(), vault_dir);
+            let _ = svc.sync(&pid, &root);
+        });
+    }
     let _ = app.emit("project://added", &project);
     Ok(ProjectAdded {
         project,
@@ -80,7 +110,9 @@ pub async fn projects_remove(
 ) -> AppResult<()> {
     let service = state.service();
     let id = project_id.clone();
+    let vault_project_dir = state.vault_dir.join(&project_id);
     blocking(move || service.remove(&project_id)).await?;
+    let _ = std::fs::remove_dir_all(vault_project_dir);
     let _ = app.emit("project://removed", &id);
     Ok(())
 }
@@ -97,6 +129,64 @@ pub async fn projects_touch(
     blocking(move || service.touch(&project_id)).await?;
     let _ = app.emit("project://touched", &id);
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn projects_relocate_missing(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_ids: Vec<String>,
+) -> AppResult<Vec<Project>> {
+    let service = state.service();
+    let rows = blocking(move || service.relocate_missing(&project_ids)).await?;
+    let moved: Vec<Project> = rows.iter().map(project_dto).collect();
+    for project in &moved {
+        let _ = app.emit("project://touched", &project.id);
+    }
+    Ok(moved)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn projects_logos(state: State<'_, AppState>) -> AppResult<Vec<ProjectLogo>> {
+    let service = state.service();
+    blocking(move || {
+        let rows = service.list()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let data_url = row
+                    .icon_path
+                    .as_deref()
+                    .and_then(|path| crate::projects::icon_file_data_url(Path::new(path)))
+                    .or_else(|| crate::projects::logo_data_url(Path::new(&row.path)))?;
+                Some(ProjectLogo {
+                    project_id: row.id,
+                    data_url,
+                })
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Sets a hand-picked icon for a project, or clears it with `path: null` to
+/// fall back to the logo detected inside the project folder.
+#[tauri::command]
+#[specta::specta]
+pub async fn projects_set_icon(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    path: Option<String>,
+) -> AppResult<Project> {
+    let service = state.service();
+    let row =
+        blocking(move || service.set_icon(&project_id, path.as_deref().map(Path::new))).await?;
+    let project = project_dto(&row);
+    let _ = app.emit("project://touched", &project.id);
+    Ok(project)
 }
 
 /// Opens a folder that lives inside the registered project. The plugin's

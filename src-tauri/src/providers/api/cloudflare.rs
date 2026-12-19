@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::domain::deploy::DeployState;
 use crate::domain::error::{AppError, AppResult, ErrorCode};
@@ -67,6 +67,26 @@ struct ProjectDto {
 #[derive(Debug, Deserialize)]
 struct DeploymentsResponse {
     result: Vec<DeploymentDto>,
+}
+
+#[derive(Deserialize)]
+struct EnvResponse {
+    result: EnvProject,
+}
+
+#[derive(Deserialize)]
+struct EnvProject {
+    deployment_configs: EnvConfigs,
+}
+
+#[derive(Deserialize)]
+struct EnvConfigs {
+    production: EnvConfig,
+}
+
+#[derive(Deserialize)]
+struct EnvConfig {
+    env_vars: Option<std::collections::BTreeMap<String, serde::de::IgnoredAny>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -188,58 +208,97 @@ impl DeployProvider for Cloudflare {
         target: &ResolvedTarget,
         _config: &Value,
     ) -> AppResult<DeploySnapshot> {
-        let account_id = target.account_id.as_deref().ok_or_else(|| {
-            AppError::new(ErrorCode::Config, "Cloudflare: falta el account id")
-        })?;
+        Ok(self
+            .history(http, token, target, 1)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap_or_default())
+    }
+
+    async fn history(
+        &self,
+        http: &reqwest::Client,
+        token: &str,
+        target: &ResolvedTarget,
+        limit: usize,
+    ) -> AppResult<Vec<DeploySnapshot>> {
+        let account_id = target
+            .account_id
+            .as_deref()
+            .ok_or_else(|| AppError::new(ErrorCode::Config, "Cloudflare: falta el account id"))?;
         let url = format!(
-            "{}/accounts/{}/pages/projects/{}/deployments?per_page=1",
+            "{}/accounts/{}/pages/projects/{}/deployments?per_page={limit}",
             self.base, account_id, target.id
         );
         let response: DeploymentsResponse = get_json(http, token, &url, self.id()).await?;
-        let Some(deploy) = response.result.into_iter().next() else {
-            return Ok(DeploySnapshot {
-                state: DeployState::Unknown,
-                deploy_url: None,
-                commit_sha: None,
-                commit_message: None,
-                created_at: None,
-            });
-        };
+        Ok(response
+            .result
+            .into_iter()
+            .take(limit)
+            .map(|deploy| {
+                let state = match deploy
+                    .latest_stage
+                    .as_ref()
+                    .and_then(|stage| stage.status.as_deref())
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .as_str()
+                {
+                    "success" => DeployState::Success,
+                    "active" => DeployState::Building,
+                    "failure" => DeployState::Failed,
+                    "canceled" | "cancelled" => DeployState::Canceled,
+                    "queued" => DeployState::Queued,
+                    _ => DeployState::Unknown,
+                };
 
-        let state = match deploy
-            .latest_stage
-            .as_ref()
-            .and_then(|stage| stage.status.as_deref())
-            .unwrap_or_default()
-            .to_lowercase()
-            .as_str()
-        {
-            "success" => DeployState::Success,
-            "active" => DeployState::Building,
-            "failure" => DeployState::Failed,
-            "canceled" | "cancelled" => DeployState::Canceled,
-            "queued" => DeployState::Queued,
-            _ => DeployState::Unknown,
-        };
+                let metadata = deploy
+                    .deployment_trigger
+                    .as_ref()
+                    .and_then(|trigger| trigger.metadata.as_ref());
 
-        let metadata = deploy
-            .deployment_trigger
-            .as_ref()
-            .and_then(|trigger| trigger.metadata.as_ref());
-
-        Ok(DeploySnapshot {
-            state,
-            deploy_url: deploy.url.map(|url| {
-                if url.starts_with("http") {
-                    url
-                } else {
-                    format!("https://{url}")
+                DeploySnapshot {
+                    cancel_id: None,
+                    state,
+                    deploy_url: deploy.url.map(|url| {
+                        if url.starts_with("http") {
+                            url
+                        } else {
+                            format!("https://{url}")
+                        }
+                    }),
+                    commit_sha: metadata.and_then(|meta| meta.commit_hash.clone()),
+                    commit_message: metadata.and_then(|meta| meta.commit_message.clone()),
+                    created_at: deploy.created_on,
                 }
-            }),
-            commit_sha: metadata.and_then(|meta| meta.commit_hash.clone()),
-            commit_message: metadata.and_then(|meta| meta.commit_message.clone()),
-            created_at: deploy.created_on,
-        })
+            })
+            .collect())
+    }
+
+    async fn production_env_keys(
+        &self,
+        http: &reqwest::Client,
+        token: &str,
+        target: &ResolvedTarget,
+    ) -> AppResult<Vec<String>> {
+        let account = target
+            .account_id
+            .as_deref()
+            .ok_or_else(|| AppError::new(ErrorCode::Config, "Cloudflare: falta el account id"))?;
+        let url = format!(
+            "{}/accounts/{account}/pages/projects/{}",
+            self.base, target.id
+        );
+        let response: EnvResponse = get_json(http, token, &url, self.id()).await?;
+        Ok(response
+            .result
+            .deployment_configs
+            .production
+            .env_vars
+            .unwrap_or_default()
+            .into_keys()
+            .collect())
     }
 }
 

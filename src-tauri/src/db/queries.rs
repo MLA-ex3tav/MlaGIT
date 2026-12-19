@@ -16,6 +16,7 @@ fn row_to_project(row: &Row<'_>) -> rusqlite::Result<ProjectRow> {
         github_id: row.get("github_id")?,
         created_at: row.get("created_at")?,
         last_opened_at: row.get("last_opened_at")?,
+        icon_path: row.get("icon_path")?,
     })
 }
 
@@ -62,7 +63,7 @@ fn map_write_error(err: rusqlite::Error) -> AppError {
 pub fn list_projects(conn: &mut Connection) -> AppResult<Vec<ProjectRow>> {
     let mut stmt = conn.prepare(
         "SELECT * FROM projects
-         ORDER BY (last_opened_at IS NULL), last_opened_at DESC, name COLLATE NOCASE",
+         ORDER BY created_at ASC, name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], row_to_project)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
@@ -88,6 +89,79 @@ pub fn touch_project(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE projects SET last_opened_at = ?2 WHERE id = ?1",
         params![id, now_iso()],
+    )?;
+    Ok(())
+}
+
+pub fn set_project_github(
+    conn: &Connection,
+    id: &str,
+    owner: &str,
+    repo: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE projects SET github_owner = ?2, github_repo = ?3 WHERE id = ?1",
+        params![id, owner, repo],
+    )?;
+    Ok(())
+}
+
+pub fn set_project_github_remote(
+    conn: &Connection,
+    id: &str,
+    owner: &str,
+    repo: &str,
+    remote_url: &str,
+    default_branch: Option<&str>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE projects SET github_owner = ?2, github_repo = ?3, remote_url = ?4,
+            default_branch = COALESCE(?5, default_branch)
+         WHERE id = ?1",
+        params![id, owner, repo, remote_url, default_branch],
+    )?;
+    Ok(())
+}
+
+pub fn set_project_git_metadata(
+    conn: &Connection,
+    id: &str,
+    remote_url: Option<&str>,
+    default_branch: Option<&str>,
+    github_owner: Option<&str>,
+    github_repo: Option<&str>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE projects SET remote_url = ?2, default_branch = ?3,
+            github_owner = ?4, github_repo = ?5
+         WHERE id = ?1",
+        params![id, remote_url, default_branch, github_owner, github_repo],
+    )?;
+    Ok(())
+}
+
+pub fn set_project_relocated(
+    conn: &Connection,
+    id: &str,
+    path: &str,
+    remote_url: Option<&str>,
+    default_branch: Option<&str>,
+    github_owner: Option<&str>,
+    github_repo: Option<&str>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE projects SET path = ?2, remote_url = ?3, default_branch = ?4,
+            github_owner = ?5, github_repo = ?6
+         WHERE id = ?1",
+        params![id, path, remote_url, default_branch, github_owner, github_repo],
+    )?;
+    Ok(())
+}
+
+pub fn set_project_icon(conn: &Connection, id: &str, icon_path: Option<&str>) -> AppResult<()> {
+    conn.execute(
+        "UPDATE projects SET icon_path = ?2 WHERE id = ?1",
+        params![id, icon_path],
     )?;
     Ok(())
 }
@@ -385,15 +459,15 @@ mod tests {
     }
 
     #[test]
-    fn list_orders_by_last_opened() {
+    fn list_keeps_stable_order_after_touch() {
         let db = Db::open_in_memory().unwrap();
         db.with(|conn| {
             let a = insert_project(conn, &new_project("C:/a"))?;
             let b = insert_project(conn, &new_project("C:/b"))?;
             touch_project(conn, &b.id)?;
             let listed = list_projects(conn)?;
-            assert_eq!(listed[0].id, b.id);
-            assert_eq!(listed[1].id, a.id);
+            assert_eq!(listed[0].id, a.id);
+            assert_eq!(listed[1].id, b.id);
             Ok(())
         })
         .unwrap();

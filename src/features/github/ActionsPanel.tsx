@@ -11,14 +11,14 @@ import { cn } from "@/lib/utils";
 import { githubKeys, useActions } from "./hooks";
 
 function runTone(run: WorkflowRun) {
-  if (run.status !== "completed") return "text-amber-500";
+  if (run.status !== "completed") return "text-warning";
   switch (run.conclusion) {
     case "success":
-      return "text-emerald-500";
+      return "text-success";
     case "failure":
     case "timed_out":
     case "cancelled":
-      return "text-red-500";
+      return "text-destructive";
     default:
       return "text-muted-foreground";
   }
@@ -29,66 +29,73 @@ export function ActionsPanel({ project }: { project: Project }) {
   const queryClient = useQueryClient();
 
   return (
-    <div className="h-full overflow-auto p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-medium">{strings.github.actions}</h2>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() =>
-            void queryClient.invalidateQueries({
-              queryKey: githubKeys.actions(project.id),
-            })
-          }
-        >
-          {strings.github.refresh}
-        </Button>
-      </div>
-
-      {actions.isLoading ? <LoadingState /> : null}
-      {actions.isError ? (
-        <ErrorState
-          error={actions.error}
-          onRetry={() => void actions.refetch()}
-          className="mb-3"
-        />
-      ) : null}
-
-      {actions.data && actions.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {strings.github.noActions}
-        </p>
-      ) : null}
-
-      <ul className="space-y-1">
-        {actions.data?.map((run) => (
-          <li
-            key={run.id}
-            className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2"
+    <div className="h-full overflow-auto">
+      <div className="w-full animate-enter px-6 py-6 xl:px-8">
+        <div className="flex items-center justify-between gap-4 pb-1">
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {actions.data
+              ? `${actions.data.length} ${actions.data.length === 1 ? "ejecución" : "ejecuciones"}`
+              : ""}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              void queryClient.invalidateQueries({
+                queryKey: githubKeys.actions(project.id),
+              })
+            }
           >
-            <span
-              className={cn("size-2 rounded-full bg-current", runTone(run))}
-            />
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {run.title}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {run.name} · {run.branch ?? "—"} · {run.event} ·{" "}
-              {formatDateTime(run.createdAt)}
-            </span>
-            <span className={cn("text-xs", runTone(run))}>
-              {run.conclusion ?? run.status} · #{run.number}
-            </span>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => void openUrl(run.url)}
+            {strings.github.refresh}
+          </Button>
+        </div>
+
+        {actions.isLoading ? <LoadingState className="py-6" /> : null}
+        {actions.isError ? (
+          <ErrorState
+            error={actions.error}
+            onRetry={() => void actions.refetch()}
+            className="my-4"
+          />
+        ) : null}
+
+        {actions.data && actions.data.length === 0 ? (
+          <p className="py-8 text-[13px] text-muted-foreground">
+            {strings.github.noActions}
+          </p>
+        ) : null}
+
+        <ul className="mt-3 divide-y divide-border/70 rounded-xl border border-border bg-card px-4 empty:hidden">
+          {actions.data?.map((run) => (
+            <li
+              key={run.id}
+              className="flex flex-wrap items-center gap-2 py-3"
             >
-              {strings.github.open}
-            </Button>
-          </li>
-        ))}
-      </ul>
+              <span
+                className={cn("size-2 rounded-full bg-current", runTone(run))}
+              />
+              <span className="min-w-0 flex-1 truncate text-[12.5px]">
+                {run.title}
+              </span>
+              <span className="font-mono text-[10.5px] text-muted-foreground">
+                {run.name} · {run.branch ?? "—"} · {run.event} ·{" "}
+                {formatDateTime(run.createdAt)}
+              </span>
+              <span className={cn("text-[11px]", runTone(run))}>
+                {run.conclusion ?? run.status} · #{run.number}
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => void openUrl(run.url)}
+              >
+                {strings.github.open}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

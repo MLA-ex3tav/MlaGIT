@@ -12,8 +12,85 @@ use crate::domain::github_api::PublishedRelease;
 use crate::domain::provider::ProviderId;
 use crate::domain::publish::{
     BuildInfo, BuildResult, DevStatus, EnvSessionStatus, GeneratedSigning, LastVersion,
-    ReleaseAsset, ReleaseFilePreview, ReleasePreview, UpdateSimulation, WebPreview,
+    PublishProgress, ReleaseAsset, ReleaseFilePreview, ReleasePreview, UpdateSimulation,
+    WebPreview,
 };
+
+pub const PUBLISH_PROGRESS_EVENT: &str = "publish://progress";
+
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_clear_cache(app: AppHandle, label: String) -> AppResult<()> {
+    let view = app
+        .get_webview(&label)
+        .filter(|_| label.starts_with("web-preview-"))
+        .ok_or_else(|| AppError::new(ErrorCode::Config, "Visor web no válido"))?;
+    #[cfg(not(windows))]
+    {
+        let _ = view;
+        Err(AppError::new(ErrorCode::Config, "Limpieza disponible solo en Windows"))
+    }
+    #[cfg(windows)]
+    {
+        use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+        use windows::core::HSTRING;
+
+        let failed = || AppError::new(ErrorCode::Config, "No se pudo limpiar el visor web");
+        let url = view.url().map_err(|_| failed())?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(failed());
+        }
+        // WebView2 comparte la caché HTTP. Limitar cookies y Cache Storage
+        // al origen mostrado, sin borrar el almacenamiento local de MlaGIT.
+        let params = serde_json::json!({
+            "origin": url.origin().ascii_serialization(),
+            "storageTypes": "cookies,cache_storage"
+        });
+        for (method, args) in [
+            ("Network.clearBrowserCache", "{}".to_owned()),
+            ("Storage.clearDataForOrigin", params.to_string()),
+        ] {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            view.with_webview(move |platform| unsafe {
+                let Ok(core) = platform.controller().CoreWebView2() else { return };
+                let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                    move |status, _| {
+                        let _ = tx.send(status.is_ok());
+                        Ok(())
+                    },
+                ));
+                // Si falla el inicio, al soltar el handler se cancela el receptor.
+                let _ = core.CallDevToolsProtocolMethod(
+                    &HSTRING::from(method), &HSTRING::from(args), &handler,
+                );
+            }).map_err(|_| failed())?;
+            if !matches!(tokio::time::timeout(Duration::from_secs(10), rx).await, Ok(Ok(true))) {
+                return Err(failed());
+            }
+        }
+        view.reload().map_err(|_| AppError::new(ErrorCode::Config, "Datos borrados. Recarga el visor."))
+    }
+}
+
+fn emit_publish_progress(
+    app: &AppHandle,
+    project_id: &str,
+    kind: &str,
+    percent: u8,
+    stage: &str,
+    detail: Option<&str>,
+) {
+    let _ = app.emit(
+        PUBLISH_PROGRESS_EVENT,
+        &PublishProgress {
+            project_id: project_id.to_string(),
+            kind: kind.to_string(),
+            percent,
+            stage: stage.to_string(),
+            detail: detail.map(str::to_string),
+        },
+    );
+}
 use crate::env::runner;
 use crate::publish;
 
@@ -86,14 +163,24 @@ pub async fn publish_last_version(
         let _ = app.emit("project://touched", &project_id);
     }
 
-    if let Ok(releases) = state.github_service().releases(&project_id).await {
-        if let Some(release) = releases.into_iter().next() {
-            return Ok(LastVersion {
-                version: Some(release.tag),
-                source: Some("GitHub".to_string()),
-                url: Some(release.url),
-            });
+    // Si el proyecto está vinculado a GitHub, la versión publicada es solo la
+    // que existe como release en ese repositorio. Un tag local no cuenta como
+    // publicado: en un repositorio recién creado (o vacío) debe poder publicarse.
+    if project.github_owner.is_some() && project.github_repo.is_some() {
+        if let Ok(releases) = state.github_service().releases(&project_id).await {
+            if let Some(release) = releases.into_iter().next() {
+                return Ok(LastVersion {
+                    version: Some(release.tag),
+                    source: Some("GitHub".to_string()),
+                    url: Some(release.url),
+                });
+            }
         }
+        return Ok(LastVersion {
+            version: None,
+            source: Some("GitHub".to_string()),
+            url: None,
+        });
     }
 
     let version = publish::latest_local_version(Path::new(&project.path));
@@ -136,12 +223,25 @@ pub fn publish_dev_status(project_id: String) -> AppResult<DevStatus> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn publish_dev_run(
+pub async fn publish_dev_run(
     state: State<'_, AppState>,
     project_id: String,
+    kind: Option<String>,
 ) -> AppResult<DevStatus> {
-    let (path, info) = build_info(&state, &project_id)?;
-    let session = runner::start(&project_id, Path::new(&path), &info.environment, "dev")?;
+    let project = state.git_service().project(&project_id)?;
+    let links = state.db.with(|conn| list_provider_links(conn, &project_id))?;
+    let providers: Vec<ProviderId> = links
+        .iter()
+        .filter_map(|link| link.provider_id.parse::<ProviderId>().ok())
+        .collect();
+    let path = project.path;
+    let id = project_id.clone();
+    let session = blocking(move || {
+        let mut info = publish::detect(Path::new(&path), &providers);
+        publish::apply_target(&mut info, kind.as_deref())?;
+        runner::start(&id, Path::new(&path), &info.environment, "dev")
+    })
+    .await?;
     Ok(to_dev_status(session))
 }
 
@@ -157,7 +257,15 @@ pub async fn publish_web_preview(
     state: State<'_, AppState>,
     project_id: String,
 ) -> AppResult<WebPreview> {
-    let (path, info) = build_info(&state, &project_id)?;
+    let project = state.git_service().project(&project_id)?;
+    let links = state.db.with(|conn| list_provider_links(conn, &project_id))?;
+    let providers: Vec<ProviderId> = links
+        .iter()
+        .filter_map(|link| link.provider_id.parse::<ProviderId>().ok())
+        .collect();
+    let path = project.path;
+    let path_for_detect = path.clone();
+    let info = blocking(move || Ok(publish::detect(Path::new(&path_for_detect), &providers))).await?;
     let active = runner::status(&project_id)?;
     let mut url = if active.running {
         active
@@ -174,16 +282,22 @@ pub async fn publish_web_preview(
         )
     })?;
 
-    if !dev_url_reachable(&url) {
+    if !dev_url_reachable(&url).await {
+        let mut started_here = false;
         if !active.running {
-            let started =
-                runner::start(&project_id, Path::new(&path), &info.environment, "dev")?;
+            let id = project_id.clone();
+            let env = info.environment.clone();
+            let started = blocking(move || {
+                runner::start(&id, Path::new(&path), &env, "dev")
+            })
+            .await?;
+            started_here = true;
             if let Some(port) = started.port {
                 url = format!("http://localhost:{port}");
             }
         }
 
-        wait_for_dev_url(&url).await;
+        wait_for_dev_url(&url, started_here.then_some(project_id.as_str())).await;
     }
     tauri::Url::parse(&url).map_err(|error| {
         AppError::new(ErrorCode::Config, "URL de vista previa inválida")
@@ -561,7 +675,93 @@ pub fn preview_touch_cursor(
     Ok(())
 }
 
-fn dev_url_reachable(url: &str) -> bool {
+/// Recorta las esquinas de la ventana nativa del visor (WebView2) para que se
+/// vea redondeado en modo móvil. `radius` va en píxeles físicos; 0 quita el
+/// recorte (modo escritorio).
+#[tauri::command]
+#[specta::specta]
+pub fn preview_round_corners(
+    app: AppHandle,
+    label: String,
+    radius: u32,
+    menu: Option<[i32; 4]>,
+) -> AppResult<()> {
+    if !label.starts_with("web-preview-") {
+        return Err(AppError::new(ErrorCode::Config, "visor web no válido"));
+    }
+    let Some(webview) = app.get_webview(&label) else {
+        return Ok(());
+    };
+    let radius = radius.min(160);
+    webview
+        .with_webview(move |platform| {
+            #[cfg(windows)]
+            {
+                use windows::Win32::Foundation::{HWND, RECT};
+                use windows::Win32::Graphics::Gdi::{
+                    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF,
+                };
+                use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+                let mut hwnd = HWND::default();
+                let controller = platform.controller();
+                if unsafe { controller.ParentWindow(&mut hwnd) }.is_err()
+                    || hwnd.0.is_null()
+                {
+                    return;
+                }
+                unsafe {
+                    if radius == 0 && menu.is_none() {
+                        let _ = SetWindowRgn(hwnd, None, true);
+                        return;
+                    }
+                    let mut rect = RECT::default();
+                    if GetClientRect(hwnd, &mut rect).is_err() {
+                        return;
+                    }
+                    let width = rect.right - rect.left;
+                    let height = rect.bottom - rect.top;
+                    if width <= 0 || height <= 0 {
+                        return;
+                    }
+                    let diameter = (radius as i32 * 2).min(width).min(height);
+                    let region = if radius == 0 {
+                        CreateRectRgn(0, 0, width, height)
+                    } else {
+                        CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
+                    };
+                    if region.is_invalid() {
+                        return;
+                    }
+                    // El WebView2 está encima del DOM. Dejar visible solo el área
+                    // del menú sin ocultar, mover ni redimensionar la página.
+                    if let Some([left, top, right, bottom]) = menu {
+                        let cutout = CreateRectRgn(left, top, right, bottom);
+                        if !cutout.is_invalid() {
+                            CombineRgn(Some(region), Some(region), Some(cutout), RGN_DIFF);
+                            let _ = DeleteObject(cutout.into());
+                        }
+                    }
+                    if SetWindowRgn(hwnd, Some(region), true) == 0 {
+                        let _ = DeleteObject(region.into());
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (platform, radius, menu);
+            }
+        })
+        .map_err(|error| {
+            AppError::new(
+                ErrorCode::Internal,
+                "no se pudieron redondear las esquinas del visor",
+            )
+            .with_details(error.to_string())
+        })
+}
+
+async fn dev_url_reachable(url: &str) -> bool {
     let Ok(parsed) = tauri::Url::parse(url) else {
         return false;
     };
@@ -571,33 +771,71 @@ fn dev_url_reachable(url: &str) -> bool {
     let (Some(host), Some(port)) = (parsed.host_str(), parsed.port_or_known_default()) else {
         return false;
     };
-    let Ok(addrs) = (host, port).to_socket_addrs() else {
-        return false;
+    let mut addrs: Vec<std::net::SocketAddr> = if host.eq_ignore_ascii_case("localhost") {
+        // Try IPv4 loopback first to avoid Windows' ~300ms IPv6 [::1] connect delay.
+        vec![
+            std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            std::net::SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port)),
+        ]
+    } else {
+        match (host, port).to_socket_addrs() {
+            Ok(iter) => iter.collect(),
+            Err(_) => return false,
+        }
     };
-    addrs.into_iter().any(|addr| {
-        std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
-    })
+    addrs.sort_by_key(|addr| if addr.is_ipv4() { 0 } else { 1 });
+
+    for addr in addrs {
+        if matches!(
+            tokio::time::timeout(
+                Duration::from_millis(120),
+                tokio::net::TcpStream::connect(addr),
+            )
+            .await,
+            Ok(Ok(_))
+        ) {
+            return true;
+        }
+    }
+    false
 }
 
-/// Polls the dev server until it accepts connections (first Next.js/Vite start
-/// can take a while), so the viewer does not open on a connection error.
-async fn wait_for_dev_url(url: &str) {
-    for _ in 0..60 {
-        if dev_url_reachable(url) {
+/// Polls the dev server until it accepts connections, aborting early if the
+/// spawned dev process exits before listening.
+async fn wait_for_dev_url(url: &str, project_id: Option<&str>) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        if dev_url_reachable(url).await {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        if let Some(id) = project_id {
+            if matches!(runner::status(id), Ok(status) if !status.running) {
+                return;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
     }
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn publish_build(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
     version: Option<String>,
+    kind: Option<String>,
 ) -> AppResult<BuildResult> {
+    emit_publish_progress(
+        &app,
+        &project_id,
+        "build",
+        4,
+        "Preparando versión y entorno…",
+        None,
+    );
     let (path, mut info) = build_info(&state, &project_id)?;
+    publish::apply_target(&mut info, kind.as_deref())?;
 
     let requested = version
         .as_deref()
@@ -674,10 +912,36 @@ pub async fn publish_build(
     let project_path = std::path::PathBuf::from(&path);
     let cleanup = override_path.clone();
     let environment = info.environment.clone();
+    let progress_app = app.clone();
+    let progress_project = project_id.clone();
     let result = blocking(move || {
         // Automatic preparation: install missing/stale dependencies first.
+        emit_publish_progress(
+            &progress_app,
+            &progress_project,
+            "build",
+            10,
+            "Verificando dependencias…",
+            None,
+        );
         let installed = runner::ensure_dependencies(Path::new(&path), &environment)?;
-        let mut built = publish::run(Path::new(&path), &command, &envs)?;
+        let app_for_build = progress_app.clone();
+        let proj_for_build = progress_project.clone();
+        let mut built = publish::run_with_progress(
+            Path::new(&path),
+            &command,
+            &envs,
+            move |percent, stage, detail| {
+                emit_publish_progress(
+                    &app_for_build,
+                    &proj_for_build,
+                    "build",
+                    percent,
+                    stage,
+                    detail,
+                );
+            },
+        )?;
         if let Some(note) = installed {
             built.output = format!("{note}\n{}", built.output);
         }
@@ -702,6 +966,14 @@ pub async fn publish_build(
         result.output = format!("{env_note}\n{}", result.output);
     }
     if result.success {
+        emit_publish_progress(
+            &app,
+            &project_id,
+            "build",
+            95,
+            "Archivando instaladores…",
+            None,
+        );
         let assets = publish::release_assets(
             &project_path,
             &info.kind,
@@ -710,9 +982,10 @@ pub async fn publish_build(
         );
         let mut stored = assets.clone();
 
-        match crate::publish::archive_artifacts(
+        match crate::publish::archive_artifacts_for(
             &project_path,
             info.version.as_deref(),
+            Some(&info.kind),
             &assets,
             &result.output,
         ) {
@@ -743,6 +1016,7 @@ pub async fn publish_build(
         state.db.with(|conn| {
             crate::db::queries::set_setting(conn, &artifacts_key(&project_id), &json)
         })?;
+        emit_publish_progress(&app, &project_id, "build", 100, "Compilación lista", None);
     }
     Ok(result)
 }
@@ -774,7 +1048,10 @@ fn release_assets_for(
     state: &AppState,
     project_id: &str,
     tag: &str,
-) -> AppResult<(BuildInfo, Vec<ReleaseAsset>)> {    let (project_path, info) = build_info(state, project_id)?;
+    kind: Option<&str>,
+) -> AppResult<(BuildInfo, Vec<ReleaseAsset>)> {
+    let (project_path, mut info) = build_info(state, project_id)?;
+    publish::apply_target(&mut info, kind)?;
     let signing = signing_configured(state, project_id)?;
     let stored = state.db.with(|conn| {
         crate::db::queries::get_setting(conn, &artifacts_key(project_id))
@@ -782,7 +1059,11 @@ fn release_assets_for(
 
     // An archived build for this exact tag wins over the artifacts stored
     // for the latest build, so an old compilation can be published again.
-    let archived = publish::archived_release_assets(Path::new(&project_path), tag);
+    let archived = publish::archived_release_assets_for(
+        Path::new(&project_path),
+        tag,
+        Some(&info.kind),
+    );
     let assets = if !archived.is_empty() {
         archived
     } else {
@@ -967,9 +1248,10 @@ pub fn publish_release_preview(
     state: State<'_, AppState>,
     project_id: String,
     version: String,
+    kind: Option<String>,
 ) -> AppResult<ReleasePreview> {
     let tag = valid_tag(&version)?;
-    let (info, assets) = release_assets_for(&state, &project_id, &tag)?;
+    let (info, assets) = release_assets_for(&state, &project_id, &tag, kind.as_deref())?;
     let project = state.git_service().project(&project_id)?;
     let owner = project.github_owner.ok_or_else(|| {
         AppError::new(
@@ -1012,24 +1294,36 @@ pub fn publish_release_preview(
 #[tauri::command]
 #[specta::specta]
 pub async fn publish_release(
+    app: AppHandle,
     state: State<'_, AppState>,
     project_id: String,
     version: String,
+    kind: Option<String>,
 ) -> AppResult<PublishedRelease> {
     crate::commands::operations::run(
         &project_id,
         crate::commands::operations::OperationKind::UploadRelease,
-        publish_release_inner(&state, &project_id, &version),
+        publish_release_inner(&app, &state, &project_id, &version, kind),
     ).await
 }
 
 async fn publish_release_inner(
+    app: &AppHandle,
     state: &AppState,
     project_id: &str,
     version: &str,
+    kind: Option<String>,
 ) -> AppResult<PublishedRelease> {
+    emit_publish_progress(
+        app,
+        project_id,
+        "release",
+        5,
+        "Preparando archivos de release…",
+        None,
+    );
     let tag = valid_tag(version)?;
-    let (info, assets) = release_assets_for(state, project_id, &tag)?;
+    let (info, assets) = release_assets_for(state, project_id, &tag, kind.as_deref())?;
     // Re-publishing an older archived build must not stamp the current
     // working tree with that old version's release commit.
     let clean_tag = tag.trim_start_matches('v');
@@ -1043,6 +1337,14 @@ async fn publish_release_inner(
             .iter()
             .any(|build| build.version.trim_start_matches('v') == clean_tag);
     if !is_old_archived {
+        emit_publish_progress(
+            app,
+            project_id,
+            "release",
+            14,
+            "Creando commit de release…",
+            Some(&tag),
+        );
         auto_commit_before_release(state, project_id, &tag)?;
     }
 
@@ -1058,15 +1360,27 @@ async fn publish_release_inner(
         "capacitor" | "expo" | "react-native" | "flutter"
     );
 
+    let progress_app = app.clone();
+    let progress_project = project_id.to_string();
     state
         .github_service()
-        .publish_release_with_assets(
+        .publish_release_with_assets_progress(
             project_id,
             &tag,
             &tag,
             target.as_deref(),
             &assets,
             mobile,
+            move |percent, stage, detail| {
+                emit_publish_progress(
+                    &progress_app,
+                    &progress_project,
+                    "release",
+                    percent,
+                    stage,
+                    detail,
+                );
+            },
         )
         .await
 }

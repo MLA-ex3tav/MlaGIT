@@ -68,14 +68,32 @@ pub struct WirelessSessionStatus {
     pub mode: Option<String>,
     pub device: Option<String>,
     pub url: Option<String>,
+    pub lan_url: Option<String>,
     pub log_path: Option<String>,
     pub detail: Option<String>,
     pub pid: Option<u32>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WirelessQrPairing {
+    pub service_name: String,
+    pub qr_payload: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WirelessQrPoll {
+    pub state: String,
+    pub status: Option<WirelessStatus>,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WirelessStatus {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_host: Option<String>,
     pub adb_available: bool,
     pub adb_path: Option<String>,
     pub devices: Vec<WirelessDevice>,
@@ -83,6 +101,18 @@ pub struct WirelessStatus {
     pub connect_services: Vec<MdnsService>,
     pub lan_ip: Option<String>,
     pub session: WirelessSessionStatus,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildTarget {
+    pub kind: String,
+    pub framework: String,
+    pub build_command: Option<String>,
+    pub dev_command: Option<String>,
+    pub dev_url: Option<String>,
+    pub is_web: bool,
+    pub requires_signing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -104,6 +134,10 @@ pub struct BuildInfo {
     pub last_compiled_dir: Option<String>,
     pub compiled_versions: Vec<CompiledVersion>,
     pub environment: EnvironmentInfo,
+    /// Todas las variantes detectadas en la misma carpeta (por ejemplo Tauri
+    /// y Electron). Si hay más de una, la interfaz pide cuál usar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<BuildTarget>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

@@ -12,7 +12,7 @@
 import readline from "node:readline";
 
 const CDP_URL = "http://127.0.0.1:9222/json";
-const SERVER = { name: "mlagit", version: "0.1.0" };
+const SERVER = { name: "mlagit", version: "0.0.1" };
 const START_HINT =
   "MlaGIT no está abierto con CDP en 127.0.0.1:9222. Inicia la app con mcp/start-mlagit.ps1 o con: $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'; npm run tauri dev";
 

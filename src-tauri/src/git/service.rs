@@ -29,6 +29,27 @@ impl GitService {
         self.secrets.get(GITHUB_PAT)
     }
 
+    /// Inicializa Git en la carpeta del proyecto si aún no es un repositorio
+    /// y refresca los metadatos detectados (remoto, branch, GitHub).
+    pub fn init_repository(&self, project_id: &str) -> AppResult<ProjectRow> {
+        let project = self.project(project_id)?;
+        let path = Path::new(&project.path);
+        if Repository::open(path).is_err() {
+            Repository::init(path)
+                .map_err(|err| map_git_error(err, "inicializar repositorio"))?;
+        }
+        let scanned =
+            crate::git::scan::scan(path, &crate::providers::config_files())?;
+        self.repo.set_git_metadata(
+            project_id,
+            scanned.remote_url.as_deref(),
+            scanned.default_branch.as_deref(),
+            scanned.github.as_ref().map(|github| github.owner.as_str()),
+            scanned.github.as_ref().map(|github| github.repo.as_str()),
+        )?;
+        self.project(project_id)
+    }
+
     /// Opens the project repository and hands it to `f` together with the PAT
     /// (when the keychain has one). Blocking: callers must run it in
     /// `spawn_blocking`.
@@ -187,6 +208,24 @@ mod tests {
         let secrets = std::sync::Arc::new(MemoryStore::default());
         crate::secrets::SecretStore::set(secrets.as_ref(), GITHUB_PAT, "ghp_test").unwrap();
         GitService::new(repo, secrets)
+    }
+
+    #[test]
+    fn init_repository_creates_git_and_links_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"repository":"https://github.com/mla/demo.git"}"#,
+        )
+        .unwrap();
+        let service = service_with_project(dir.path());
+        assert!(git2::Repository::open(dir.path()).is_err());
+
+        let row = service.init_repository("p1").unwrap();
+        assert!(git2::Repository::open(dir.path()).is_ok());
+        assert_eq!(row.github_owner.as_deref(), Some("mla"));
+        assert_eq!(row.github_repo.as_deref(), Some("demo"));
+        assert!(row.remote_url.is_none());
     }
 
     #[test]

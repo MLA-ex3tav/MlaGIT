@@ -5,8 +5,7 @@ use crate::domain::git::CommitResult;
 
 use super::service::{head_commit, map_git_error};
 
-pub fn commit(repo: &Repository, message: &str, amend: bool) -> AppResult<CommitResult> {
-    let message = message.trim();
+pub fn commit(repo: &Repository, message: &str, amend: bool) -> AppResult<CommitResult> {    let message = message.trim();
     if message.is_empty() {
         return Err(AppError::new(
             ErrorCode::Config,
@@ -55,6 +54,63 @@ pub fn commit(repo: &Repository, message: &str, amend: bool) -> AppResult<Commit
             .to_string(),
         files_changed: files_changed(repo, &commit)?,
     })
+}
+
+/// Asegura que el repositorio tenga al menos un commit para poder subirlo a un
+/// remoto recién creado. Usa una identidad local de respaldo si Git no tiene
+/// `user.name`/`user.email` configurados.
+pub fn ensure_initial_commit(
+    repo: &Repository,
+    message: &str,
+    fallback_name: &str,
+) -> AppResult<()> {
+    if head_commit(repo)?.is_some() {
+        return Ok(());
+    }
+    if repo.signature().is_err() {
+        let mut config = repo
+            .config()
+            .map_err(|err| map_git_error(err, "abrir configuración"))?;
+        config
+            .set_str("user.name", fallback_name)
+            .map_err(|err| map_git_error(err, "configurar usuario"))?;
+        config
+            .set_str(
+                "user.email",
+                &format!("{fallback_name}@users.noreply.github.com"),
+            )
+            .map_err(|err| map_git_error(err, "configurar correo"))?;
+    }
+    let created = commit_all(repo, message)?;
+    if created.is_none() && head_commit(repo)?.is_none() {
+        create_commit(repo, message, &[])?;
+    }
+    Ok(())
+}
+
+/// Stages every pending change (including untracked files and deletions) and
+/// creates a commit. Returns `None` when the worktree is already clean.
+pub fn commit_all(repo: &Repository, message: &str) -> AppResult<Option<CommitResult>> {
+    let status = super::status::status(repo)?;
+    if !status.conflicted.is_empty() {
+        return Err(AppError::new(
+            ErrorCode::GitConflict,
+            "resuelve los conflictos antes de publicar",
+        ));
+    }
+    if status.clean {
+        return Ok(None);
+    }
+
+    let mut paths: Vec<String> = Vec::new();
+    paths.extend(status.staged.iter().map(|change| change.path.clone()));
+    paths.extend(status.unstaged.iter().map(|change| change.path.clone()));
+    paths.extend(status.untracked.iter().cloned());
+    paths.sort();
+    paths.dedup();
+
+    super::stage::stage_paths(repo, &paths)?;
+    Ok(Some(commit(repo, message, false)?))
 }
 
 /// Creates a commit from the current index with the given parents. Used by
@@ -157,6 +213,37 @@ mod tests {
     use super::*;
     use crate::git::status::status;
     use std::fs;
+
+    #[test]
+    fn commit_all_stages_tracked_and_untracked_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        fs::write(dir.path().join("a.txt"), "uno\n").unwrap();
+
+        let first = commit_all(&repo, "uno")
+            .unwrap()
+            .expect("debe crear el primer commit");
+        assert_eq!(first.files_changed, 1);
+        assert!(status(&repo).unwrap().clean);
+
+        fs::write(dir.path().join("a.txt"), "uno\ndos\n").unwrap();
+        fs::write(dir.path().join("b.txt"), "nuevo\n").unwrap();
+        let second = commit_all(&repo, "dos")
+            .unwrap()
+            .expect("debe crear el segundo commit");
+        assert_eq!(second.files_changed, 2);
+        assert!(status(&repo).unwrap().clean);
+    }
+
+    #[test]
+    fn commit_all_returns_none_on_clean_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        fs::write(dir.path().join("a.txt"), "uno\n").unwrap();
+        commit_all(&repo, "uno").unwrap();
+
+        assert!(commit_all(&repo, "sin cambios").unwrap().is_none());
+    }
 
     #[test]
     fn commits_on_unborn_repository() {

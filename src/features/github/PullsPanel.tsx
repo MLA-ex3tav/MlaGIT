@@ -12,14 +12,14 @@ import { CreatePullDialog } from "./CreatePullDialog";
 import { usePullDetail, usePulls } from "./hooks";
 
 function checkTone(check: CheckRun) {
-  if (check.status !== "completed") return "text-amber-500";
+  if (check.status !== "completed") return "text-warning";
   switch (check.conclusion) {
     case "success":
-      return "text-emerald-500";
+      return "text-success";
     case "failure":
     case "timed_out":
     case "cancelled":
-      return "text-red-500";
+      return "text-destructive";
     default:
       return "text-muted-foreground";
   }
@@ -45,8 +45,8 @@ export function PullsPanel({ project }: { project: Project }) {
 
   return (
     <div className="grid h-full grid-cols-[320px_1fr] overflow-hidden">
-      <aside className="flex flex-col overflow-hidden border-r">
-        <div className="flex items-center gap-1 border-b p-2">
+      <aside className="flex flex-col overflow-hidden border-r border-border/70 bg-card/50">
+        <div className="flex items-center gap-1 border-b border-border/70 p-2">
           {(["open", "closed"] as const).map((value) => (
             <Button
               key={value}
@@ -89,14 +89,14 @@ export function PullsPanel({ project }: { project: Project }) {
               onClick={() => setSelected(pull.number)}
               aria-current={pull.number === selected ? "true" : undefined}
               className={cn(
-                "mb-1 w-full rounded-md px-3 py-2 text-left hover:bg-accent",
-                pull.number === selected && "bg-accent",
+                "mb-0.5 w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-accent/60",
+                pull.number === selected && "bg-primary/10 text-primary",
               )}
             >
-              <span className="block truncate text-sm">
+              <span className="block truncate text-[12.5px]">
                 #{pull.number} {pull.title}
               </span>
-              <span className="block truncate text-xs text-muted-foreground">
+              <span className="mt-0.5 block truncate font-mono text-[10.5px] text-muted-foreground">
                 {pull.author} · {pull.head} → {pull.base}
                 {pull.draft ? " · borrador" : ""}
               </span>
@@ -105,7 +105,7 @@ export function PullsPanel({ project }: { project: Project }) {
         </div>
       </aside>
 
-      <div className="overflow-auto p-4">
+      <div className="overflow-auto p-6">
         {detail.isLoading ? <LoadingState /> : null}
         {detail.isError ? (
           <ErrorState
@@ -116,9 +116,9 @@ export function PullsPanel({ project }: { project: Project }) {
         ) : null}
         {detail.data ? (
           <div className="space-y-4">
-            <header className="border-b pb-3">
+            <header className="border-b border-border/70 pb-3">
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-base font-semibold">
+                <h2 className="font-heading text-[21px] leading-tight">
                   #{detail.data.number} {detail.data.title}
                 </h2>
                 <Button
@@ -129,7 +129,7 @@ export function PullsPanel({ project }: { project: Project }) {
                   {strings.github.open}
                 </Button>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 font-mono text-[10.5px] text-muted-foreground">
                 {detail.data.author} · {detail.data.head} →{" "}
                 {detail.data.base} ·{" "}
                 {formatDateTime(detail.data.updatedAt)}
@@ -150,11 +150,11 @@ export function PullsPanel({ project }: { project: Project }) {
                   {strings.github.noChecks}
                 </p>
               ) : (
-                <ul className="space-y-1">
+                <ul className="mt-3 divide-y divide-border/70 rounded-xl border border-border bg-card px-4 empty:hidden">
                   {detail.data.checks.map((check) => (
                     <li
                       key={check.name}
-                      className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
+                      className="flex items-center gap-2 py-2 text-[12.5px]"
                     >
                       <span
                         className={cn(

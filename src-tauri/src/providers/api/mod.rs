@@ -4,6 +4,7 @@ pub mod http;
 pub mod netlify;
 pub mod supabase;
 pub mod vercel;
+mod vercel_cli;
 
 use async_trait::async_trait;
 use reqwest::Client;
@@ -37,9 +38,23 @@ pub struct ResolvedTarget {
 pub struct DeploySnapshot {
     pub state: DeployState,
     pub deploy_url: Option<String>,
+    pub cancel_id: Option<String>,
     pub commit_sha: Option<String>,
     pub commit_message: Option<String>,
     pub created_at: Option<String>,
+}
+
+impl Default for DeploySnapshot {
+    fn default() -> Self {
+        Self {
+            state: DeployState::Unknown,
+            deploy_url: None,
+            cancel_id: None,
+            commit_sha: None,
+            commit_message: None,
+            created_at: None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -76,6 +91,38 @@ pub trait DeployProvider: Send + Sync {
         config: &Value,
     ) -> AppResult<DeploySnapshot>;
 
+    async fn history(
+        &self,
+        _http: &Client,
+        _token: &str,
+        _target: &ResolvedTarget,
+        _limit: usize,
+    ) -> AppResult<Vec<DeploySnapshot>> {
+        Ok(Vec::new())
+    }
+
+    async fn production_env_keys(
+        &self,
+        _http: &Client,
+        _token: &str,
+        _target: &ResolvedTarget,
+    ) -> AppResult<Vec<String>> {
+        Err(AppError::new(
+            ErrorCode::ProviderUnsupported,
+            "el proveedor no ofrece esta comparación",
+        ))
+    }
+
+    async fn cancel(
+        &self,
+        _http: &Client,
+        _token: &str,
+        _target: &ResolvedTarget,
+        _deployment_id: &str,
+    ) -> AppResult<()> {
+        Err(AppError::new(ErrorCode::ProviderUnsupported, "Este proveedor no permite cancelar desde MlaGIT."))
+    }
+
     /// Triggers a new deployment. Providers without a safe API fall back to a
     /// manual panel (the service turns `ProviderUnsupported` into a link).
     async fn deploy(
@@ -85,8 +132,9 @@ pub trait DeployProvider: Send + Sync {
         project: &ProviderProject,
         link: &ProviderLink,
         config: &Value,
+        source_dir: &std::path::Path,
     ) -> AppResult<DeployTrigger> {
-        let _ = (http, token, project, link, config);
+        let _ = (http, token, project, link, config, source_dir);
         Err(AppError::new(
             ErrorCode::ProviderUnsupported,
             format!(

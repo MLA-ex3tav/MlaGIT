@@ -85,11 +85,36 @@ pub async fn providers_deploys(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn providers_deploy_history(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Vec<DeployCard>> {
+    state.provider_service().deploy_history(&project_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn providers_deploy(
     state: State<'_, AppState>,
     project_id: String,
     provider_id: String,
 ) -> AppResult<ProviderDeployResult> {
     let id = parse_provider(&provider_id)?;
-    state.provider_service().deploy(&project_id, id).await
+    let service = state.provider_service();
+    crate::commands::operations::run(
+        &project_id,
+        crate::commands::operations::OperationKind::TriggerDeploy,
+        service.deploy(&project_id, id),
+    ).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn providers_cancel_deployment(
+    state: State<'_, AppState>,
+    project_id: String,
+    provider_id: String,
+    deployment_id: String,
+) -> AppResult<()> {
+    state.provider_service().cancel_deployment(&project_id, parse_provider(&provider_id)?, &deployment_id).await
 }

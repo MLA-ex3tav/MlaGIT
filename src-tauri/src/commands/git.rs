@@ -1,11 +1,26 @@
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::{blocking, AppState};
 use crate::domain::error::{AppError, AppResult, ErrorCode};
+use crate::domain::project::Project;
 use crate::domain::git::{
     BranchInfo, CommitResult, CommitSummary, ConflictFile, FileDiff, MergeResult, WorktreeStatus,
 };
 use crate::git::{branches, commit, conflicts, diff, history, stage, status, sync};
+
+#[tauri::command]
+#[specta::specta]
+pub async fn git_init(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+) -> AppResult<Project> {
+    let service = state.git_service();
+    let row = blocking(move || service.init_repository(&project_id)).await?;
+    let project = crate::commands::project_dto(&row);
+    let _ = app.emit("project://touched", &project.id);
+    Ok(project)
+}
 
 #[tauri::command]
 #[specta::specta]

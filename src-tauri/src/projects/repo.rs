@@ -1,6 +1,8 @@
 use crate::db::queries::{
     delete_project, find_project, find_project_by_path, insert_project, insert_project_with_links,
-    list_projects, touch_project, upsert_provider_link, ProviderLinkInput,
+    list_projects, set_project_git_metadata, set_project_github, set_project_github_remote,
+    set_project_icon, set_project_relocated, touch_project, upsert_provider_link,
+    ProviderLinkInput,
 };
 use crate::db::{Db, NewProject, ProjectRow};
 use crate::domain::error::AppResult;
@@ -53,6 +55,71 @@ impl ProjectRepo {
 
     pub fn touch(&self, id: &str) -> AppResult<()> {
         self.db.with(|conn| touch_project(conn, id))
+    }
+
+    pub fn set_github(&self, id: &str, owner: &str, repo: &str) -> AppResult<()> {
+        self.db
+            .with(|conn| set_project_github(conn, id, owner, repo))
+    }
+
+    pub fn set_github_remote(
+        &self,
+        id: &str,
+        owner: &str,
+        repo: &str,
+        remote_url: &str,
+        default_branch: Option<&str>,
+    ) -> AppResult<()> {
+        self.db.with(|conn| {
+            set_project_github_remote(conn, id, owner, repo, remote_url, default_branch)
+        })
+    }
+
+    pub fn set_git_metadata(
+        &self,
+        id: &str,
+        remote_url: Option<&str>,
+        default_branch: Option<&str>,
+        github_owner: Option<&str>,
+        github_repo: Option<&str>,
+    ) -> AppResult<()> {
+        self.db.with(|conn| {
+            set_project_git_metadata(
+                conn,
+                id,
+                remote_url,
+                default_branch,
+                github_owner,
+                github_repo,
+            )
+        })
+    }
+
+    pub fn set_relocated(
+        &self,
+        id: &str,
+        path: &str,
+        remote_url: Option<&str>,
+        default_branch: Option<&str>,
+        github_owner: Option<&str>,
+        github_repo: Option<&str>,
+    ) -> AppResult<()> {
+        self.db.with(|conn| {
+            set_project_relocated(
+                conn,
+                id,
+                path,
+                remote_url,
+                default_branch,
+                github_owner,
+                github_repo,
+            )
+        })
+    }
+
+    pub fn set_icon(&self, id: &str, icon_path: Option<&str>) -> AppResult<()> {
+        self.db
+            .with(|conn| set_project_icon(conn, id, icon_path))
     }
 
     pub fn remove(&self, id: &str) -> AppResult<()> {
@@ -228,15 +295,15 @@ mod tests {
     }
 
     #[test]
-    fn list_orders_by_last_opened() {
+    fn list_keeps_stable_order_after_touch() {
         let repo = repo();
         let first = repo.insert(&project("a", "C:/a")).unwrap();
         let second = repo.insert(&project("b", "C:/b")).unwrap();
         repo.touch(&second.id).unwrap();
 
         let listed = repo.list().unwrap();
-        assert_eq!(listed[0].id, second.id);
-        assert_eq!(listed[1].id, first.id);
+        assert_eq!(listed[0].id, first.id);
+        assert_eq!(listed[1].id, second.id);
     }
 
     #[test]

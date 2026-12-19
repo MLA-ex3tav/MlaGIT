@@ -1,0 +1,81 @@
+// Applied only by MlaGIT's Live View invocation, never by a release build.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+gradle.beforeProject { p ->
+    if (p.path != ':app') return
+    p.pluginManager.withPlugin('com.android.application') {
+        def port = p.providers.gradleProperty('mlagitPort').get().toInteger()
+        assert port in 1..65535
+        def android = p.extensions.getByName('android')
+        def dir = p.file('build/mlagit-live')
+        p.layout.buildDirectory.set(new File(dir, 'outputs-live'))
+        def assets = new File(dir, 'assets')
+        assets.mkdirs()
+        def config = new JsonSlurper().parse(p.file('src/main/assets/capacitor.config.json'))
+        config.server = (config.server ?: [:]) + [url: "http://localhost:${port}", cleartext: true]
+        new File(assets, 'capacitor.config.json').text = JsonOutput.toJson(config)
+        android.sourceSets.debug.assets.srcDir(assets)
+        // Capacitor's launcher activity can override the application label.
+        def strings = p.file('src/main/res/values/strings.xml')
+        if (strings.exists() && strings.text.contains('name="title_activity_main"') &&
+            !p.file('src/debug/res/values/strings.xml').exists()) {
+            def values = new File(dir, 'res/values')
+            values.mkdirs()
+            def resources = new Node(null, 'resources')
+            resources.appendNode('string', [name: 'title_activity_main'], "${config.appName ?: 'App'} · Live")
+            new File(values, 'strings.xml').withWriter('UTF-8') { new XmlNodePrinter(new PrintWriter(it)).print(resources) }
+            android.sourceSets.debug.res.srcDir(new File(dir, 'res'))
+        }
+        def manifest = new File(dir, 'AndroidManifest.xml')
+        def debugManifest = android.sourceSets.debug.manifest.srcFile
+        def xml = debugManifest.exists() ? new XmlParser(false, false).parse(debugManifest) : new Node(null, 'manifest')
+        xml.attributes()['xmlns:android'] = 'http://schemas.android.com/apk/res/android'
+        xml.attributes()['xmlns:tools'] = 'http://schemas.android.com/tools'
+        def app = xml.application[0] ?: xml.appendNode('application')
+        app.attributes()['android:usesCleartextTraffic'] = 'true'
+        app.attributes()['android:label'] = "${config.appName ?: 'App'} · Live"
+        def replace = (app.attributes()['tools:replace'] ?: '').tokenize(',')*.trim()
+        app.attributes()['tools:replace'] = (replace + ['android:label', 'android:usesCleartextTraffic']).unique().join(',')
+        manifest.withWriter('UTF-8') { new XmlNodePrinter(new PrintWriter(it)).print(xml) }
+        android.sourceSets.debug.manifest.srcFile(manifest)
+        p.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+            dsl.buildTypes.debug.applicationIdSuffix = '.mlagitlive'
+        }
+        gradle.projectsEvaluated {
+            def task = p.tasks.findByName('processDebugGoogleServices')
+            if (task != null && task.hasProperty('applicationId')) {
+                task.applicationId.set(android.defaultConfig.applicationId ?: android.namespace)
+            }
+        }
+        p.tasks.register('mlagitLive') { task ->
+            task.dependsOn(':app:assembleDebug')
+            task.doLast {
+                def apkDir = new File(dir, 'outputs-live/outputs/apk/debug')
+                def meta = new JsonSlurper().parse(new File(apkDir, 'output-metadata.json'))
+                if (!meta.applicationId.endsWith('.mlagitlive') || meta.elements.size() != 1) {
+                    throw new GradleException('Se requiere un APK de desarrollo independiente.')
+                }
+                def apk = new File(apkDir, meta.elements[0].outputFile)
+                def adb = { String... args ->
+                    def cmd = [System.getenv('MLAGIT_ADB'), '-s', System.getenv('MLAGIT_SERIAL')] + args.toList()
+                    def proc = new ProcessBuilder(cmd).redirectErrorStream(true).start()
+                    def output = proc.inputStream.getText('UTF-8')
+                    println output
+                    if (proc.waitFor() != 0 || output.contains('Error:') || output.contains('Failure [')) {
+                        throw new GradleException(output)
+                    }
+                    return output
+                }
+                adb('install', '-r', apk.absolutePath)
+                // En algunos Samsung `-p <paquete>` no resuelve el LAUNCHER; se
+                // consulta el componente exacto y se lanza con -n.
+                def resolved = adb('shell', 'cmd', 'package', 'resolve-activity', '--brief',
+                    '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER',
+                    meta.applicationId)
+                def component = resolved.readLines()*.trim().findAll { it.contains('/') }.last()
+                adb('shell', 'am', 'start', '-S', '-W', '-n', component)
+            }
+        }
+    }
+}

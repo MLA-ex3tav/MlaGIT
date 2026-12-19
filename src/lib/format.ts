@@ -20,11 +20,12 @@ export function repoSegment(
   return owner && repo ? `${owner}/${repo}` : null;
 }
 
-export function formatDateTime(value: string | number): string {  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+export function formatDateTime(value: string | number, withSeconds = false): string {
+  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString("es-ES", {
     dateStyle: "medium",
-    timeStyle: "short",
+    timeStyle: withSeconds ? "medium" : "short",
   });
 }
 

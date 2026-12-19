@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use git2::Repository;
+use serde_json::Value as JsonValue;
 
 use crate::domain::error::{AppError, AppResult, ErrorCode};
 use crate::domain::project::GithubRepoRef;
@@ -50,17 +51,26 @@ pub fn open_or_init(path: &Path, init: bool) -> AppResult<Repository> {
 
 pub fn scan(path: &Path, config_files: &[&str]) -> AppResult<RepoScan> {
     let root = canonical_project_path(path)?;
-    let repo = open_or_init(&root, false)?;
-
-    let remote_url = repo
-        .find_remote("origin")
-        .ok()
-        .and_then(|remote| remote.url().ok().map(|url| sanitize_remote(url)));
-    let github = remote_url.as_deref().and_then(parse_remote);
-    let default_branch = repo
-        .head()
-        .ok()
-        .and_then(|head| head.shorthand().ok().map(|name| name.to_string()));
+    // Una carpeta sin repositorio Git también es un proyecto válido: se puede
+    // inicializar más adelante. Si no hay repo, no hay remoto ni branch aún.
+    let (remote_url, default_branch) = match Repository::open(&root) {
+        Ok(repo) => {
+            let remote_url = repo
+                .find_remote("origin")
+                .ok()
+                .and_then(|remote| remote.url().ok().map(|url| sanitize_remote(url)));
+            let default_branch = repo
+                .head()
+                .ok()
+                .and_then(|head| head.shorthand().ok().map(|name| name.to_string()));
+            (remote_url, default_branch)
+        }
+        Err(_) => (None, None),
+    };
+    let github = remote_url
+        .as_deref()
+        .and_then(parse_remote)
+        .or_else(|| github_from_manifests(&root));
 
     let mut files = BTreeMap::new();
     for relative in config_files {
@@ -83,6 +93,128 @@ pub fn scan(path: &Path, config_files: &[&str]) -> AppResult<RepoScan> {
         default_branch,
         files,
     })
+}
+
+/// Detects a GitHub repository from the project manifests when the Git remote
+/// is missing. Electron's `build.publish`, `repository` and `homepage` in
+/// `package.json`, plus Cargo's `package.repository`, are supported.
+pub fn github_from_manifests(root: &Path) -> Option<GithubRepoRef> {
+    github_from_package_json(root).or_else(|| github_from_cargo(root))
+}
+
+fn github_from_package_json(root: &Path) -> Option<GithubRepoRef> {
+    let bytes = read_manifest(&root.join("package.json"))?;
+    let json: JsonValue = serde_json::from_slice(&bytes).ok()?;
+
+    if let Some(repository) = json.get("repository") {
+        if let Some(parsed) = parse_repository_value(repository) {
+            return Some(parsed);
+        }
+    }
+
+    if let Some(publish) = json
+        .get("build")
+        .and_then(|build| build.get("publish"))
+    {
+        if let Some(parsed) = parse_publish_value(publish) {
+            return Some(parsed);
+        }
+    }
+
+    json.get("homepage")
+        .and_then(JsonValue::as_str)
+        .and_then(parse_github_url)
+}
+
+fn github_from_cargo(root: &Path) -> Option<GithubRepoRef> {
+    let text = std::fs::read_to_string(root.join("Cargo.toml")).ok()?;
+    let value: toml::Value = toml::from_str(&text).ok()?;
+    let repository = value.get("package")?.get("repository")?.as_str()?;
+    parse_github_url(repository)
+}
+
+fn read_manifest(path: &Path) -> Option<Vec<u8>> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES {
+        return None;
+    }
+    std::fs::read(path).ok()
+}
+
+fn parse_github_url(raw: &str) -> Option<GithubRepoRef> {
+    let trimmed = raw.trim().trim_start_matches("git+");
+    if let Some(shorthand) = trimmed.strip_prefix("github:") {
+        return repo_full_name(shorthand);
+    }
+    parse_remote(trimmed).or_else(|| repo_full_name(trimmed))
+}
+
+fn repo_full_name(value: &str) -> Option<GithubRepoRef> {
+    let (owner, repo) = value.trim().split_once('/')?;
+    if repo.contains('/') {
+        return None;
+    }
+    repo_ref(owner, repo)
+}
+
+fn parse_repository_value(value: &JsonValue) -> Option<GithubRepoRef> {
+    let url = match value {
+        JsonValue::String(url) => url.as_str(),
+        JsonValue::Object(fields) => fields.get("url")?.as_str()?,
+        _ => return None,
+    };
+    parse_github_url(url)
+}
+
+fn parse_publish_value(value: &JsonValue) -> Option<GithubRepoRef> {
+    let candidates = match value {
+        JsonValue::Array(items) => items.as_slice(),
+        JsonValue::Object(_) => std::slice::from_ref(value),
+        _ => return None,
+    };
+
+    for candidate in candidates {
+        let provider = candidate.get("provider").and_then(JsonValue::as_str);
+        if !provider
+            .map(|provider| provider.eq_ignore_ascii_case("github"))
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let Some(owner) = candidate.get("owner").and_then(JsonValue::as_str) else {
+            continue;
+        };
+        let Some(repo) = candidate.get("repo").and_then(JsonValue::as_str) else {
+            continue;
+        };
+        if let Some(parsed) = repo_ref(owner, repo) {
+            return Some(parsed);
+        }
+    }
+    None
+}
+
+fn repo_ref(owner: &str, repo: &str) -> Option<GithubRepoRef> {
+    fn valid(value: &str) -> bool {
+        !value.is_empty()
+            && value
+                .chars()
+                .all(|character| {
+                    character.is_ascii_alphanumeric()
+                        || matches!(character, '-' | '_' | '.')
+                })
+    }
+
+    let owner = owner.trim();
+    let repo = repo.trim();
+    if valid(owner) && valid(repo) {
+        Some(GithubRepoRef {
+            owner: owner.to_string(),
+            repo: repo.to_string(),
+        })
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -108,6 +240,59 @@ mod tests {
         assert!(scan.files.contains_key("vercel.json"));
         assert!(!scan.files.contains_key("otro.txt"));
         assert_eq!(scan.files["vercel.json"], "{}");
+    }
+
+    #[test]
+    fn scan_links_github_from_electron_publish_config() {
+        let (dir, _repo) = temp_repo();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"build":{"publish":{"provider":"github","owner":"mla","repo":"demo"}}}"#,
+        )
+        .unwrap();
+
+        let scan = scan(dir.path(), &[]).unwrap();
+        assert_eq!(scan.github.unwrap().full_name(), "mla/demo");
+    }
+
+    #[test]
+    fn scan_links_github_from_repository_url() {
+        let (dir, _repo) = temp_repo();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"repository":"git+https://github.com/mla/demo.git"}"#,
+        )
+        .unwrap();
+
+        let scan = scan(dir.path(), &[]).unwrap();
+        assert_eq!(scan.github.unwrap().full_name(), "mla/demo");
+    }
+
+    #[test]
+    fn remote_takes_precedence_over_manifest() {
+        let (dir, repo) = temp_repo();
+        repo.remote("origin", "https://github.com/otro/r.git").unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"build":{"publish":{"provider":"github","owner":"mla","repo":"demo"}}}"#,
+        )
+        .unwrap();
+
+        let scan = scan(dir.path(), &[]).unwrap();
+        assert_eq!(scan.github.unwrap().full_name(), "otro/r");
+    }
+
+    #[test]
+    fn scan_links_github_from_cargo_repository() {
+        let (dir, _repo) = temp_repo();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nrepository = \"https://github.com/mla/demo\"\n",
+        )
+        .unwrap();
+
+        let scan = scan(dir.path(), &[]).unwrap();
+        assert_eq!(scan.github.unwrap().full_name(), "mla/demo");
     }
 
     #[test]
